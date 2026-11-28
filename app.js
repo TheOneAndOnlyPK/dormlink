@@ -131,6 +131,34 @@
     return null;
   }
 
+  /* ---- the people an RA is responsible for ----------------------------- */
+
+  function residentList() { return C().residents || []; }
+
+  function residentById(id) {
+    var list = residentList();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function oneOnOneCfg() { return C().oneOnOne || {}; }
+
+  function purposeById(id) {
+    var list = oneOnOneCfg().purposes || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function purposeLabel(id) {
+    var p = purposeById(id);
+    return p ? p.label : 'Check-in';
+  }
+
+  function initialsFor(name) {
+    return String(name || '').split(/\s+/).slice(0, 2)
+      .map(function (w) { return w.charAt(0); }).join('').toUpperCase();
+  }
+
   function spaceById(id) {
     var list = C().studySpaces || [];
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
@@ -289,8 +317,12 @@
   /* ---- study space state ----------------------------------------------- */
 
   /* ---- bookable rooms, and handing a booking to Outlook ------------------
-     This app never talks to Exchange. It builds a correct event and hands it
-     over, because that is all a page with no backend and no credentials can
+     The room is the event's LOCATION, not a guest on it. Nothing is sent to
+     the room and nothing replies: the booking is the saved event, and the
+     location string is what reserves it, so it has to match exactly.
+
+     This app never talks to Exchange. It builds the event and hands it over,
+     because that is all a page with no backend and no credentials can
      honestly do. Two handoffs: an Outlook-on-the-web compose link, and a
      downloadable .ics for Outlook desktop and Apple Calendar. ------------- */
 
@@ -333,36 +365,48 @@
   function bookingBody(space, start, minutes) {
     var bk = space.booking || {};
     var lines = [
-      'Room booking requested through DormLink.',
+      'Room booking made through DormLink.',
       '',
-      'Room: ' + bk.location,
+      'Location: ' + bk.location,
       'Resident room: ' + (myRoom() || 'not set'),
       '',
-      'You are not booked until this invite is sent and the room accepts it.'
+      'Save this event with that location to hold the room.'
     ];
     return lines.join('\n');
   }
 
-  /* The compose deeplink. `to` is the room's resource mailbox: in Exchange
-     that invitation is what actually reserves the room. The Location text on
-     its own reserves nothing, which is the part people get wrong. */
-  function outlookComposeUrl(space, start, minutes) {
-    var bk = space.booking || {};
+  /* One builder for every Outlook handoff in the app. `location` is a place
+     on the event; `to` is only used where a real person is being invited,
+     which is a one-to-one with a resident, never a room. */
+  function composeLink(opts) {
     var base = bookingCfg().composeUrl || 'https://outlook.office.com/calendar/deeplink/compose';
     var q = [
       ['path', '/calendar/action/compose'],
       ['rru', 'addevent'],
-      ['subject', bookingSubject(space)],
-      ['startdt', localStamp(start)],
-      ['enddt', localStamp(bookingEnd(start, minutes))],
-      ['location', bk.location || space.name],
-      ['body', bookingBody(space, start, minutes)],
+      ['subject', opts.subject || ''],
+      ['startdt', localStamp(opts.start)],
+      ['enddt', localStamp(bookingEnd(opts.start, opts.minutes))],
+      ['location', opts.location || ''],
+      ['body', opts.body || ''],
       ['allday', 'false']
     ];
-    if (bk.mailbox) q.push(['to', bk.mailbox]);
+    if (opts.to) q.push(['to', opts.to]);
     return base + '?' + q.map(function (kv) {
       return encodeURIComponent(kv[0]) + '=' + encodeURIComponent(kv[1]);
     }).join('&');
+  }
+
+  /* The room booking: Outlook opens with the room already in the Location
+     field, and saving the event holds it. */
+  function outlookComposeUrl(space, start, minutes) {
+    var bk = space.booking || {};
+    return composeLink({
+      subject: bookingSubject(space),
+      start: start,
+      minutes: minutes,
+      location: bk.location || space.name,
+      body: bookingBody(space, start, minutes)
+    });
   }
 
   function icsText(space, start, minutes) {
@@ -372,7 +416,7 @@
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
       'PRODID:-//DormLink//Room booking//EN',
-      'METHOD:REQUEST',
+      'METHOD:PUBLISH',
       'BEGIN:VEVENT',
       'UID:dormlink-' + Date.now() + '@' + (window.location.hostname || 'dormlink'),
       'DTSTAMP:' + icsStamp(new Date()),
@@ -381,10 +425,6 @@
       'SUMMARY:' + bookingSubject(space),
       'LOCATION:' + (bk.location || space.name)
     ];
-    if (bk.mailbox) {
-      lines.push('ATTENDEE;CUTYPE=ROOM;ROLE=REQ-PARTICIPANT;RSVP=TRUE;CN=' +
-        (bk.location || space.name) + ':mailto:' + bk.mailbox);
-    }
     lines.push('DESCRIPTION:' + bookingBody(space, start, minutes).replace(/\n/g, '\\n'));
     lines.push('END:VEVENT', 'END:VCALENDAR');
     // RFC 5545 wants CRLF, and Outlook desktop is fussy about it.
@@ -491,6 +531,9 @@
       pin: '<path d="M10 17.5s5.6-5 5.6-9A5.6 5.6 0 0 0 4.4 8.5c0 4 5.6 9 5.6 9Z"/><circle cx="10" cy="8.3" r="2.1"/>',
       calendar: '<rect x="3" y="5" width="14" height="12" rx="2"/><path d="M3 9h14M7 3v3M13 3v3"/>',
       lock: '<rect x="4.2" y="8.8" width="11.6" height="8" rx="1.6"/><path d="M7 8.8V6.6a3 3 0 0 1 6 0v2.2"/>',
+      people: '<circle cx="7.6" cy="7.4" r="2.7"/><path d="M3 16.2a4.7 4.7 0 0 1 9.2 0"/><path d="M13.2 5.1a2.7 2.7 0 0 1 0 5.2M14.4 12.3a4.3 4.3 0 0 1 2.8 3.9"/>',
+      note: '<path d="M5 3.4h7.4L16 7v9.6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.4a1 1 0 0 1 1-1Z"/><path d="M12 3.6V7h3.6M7 10.4h6M7 13.2h4"/>',
+      clock: '<circle cx="10" cy="10" r="7.2"/><path d="M10 5.9V10l2.8 1.7"/>',
       book: '<path d="M12.6 3.4a4 4 0 0 0-3.8 5.2l-5.1 5.1v2.9h2.9v-1.8h1.8v-1.8h1.5l1.1-1.1a4 4 0 1 0 1.6-8.5Z"/><circle cx="13.6" cy="6.6" r="1"/>'
     };
     return open + (paths[name] || '') + '</svg>';
@@ -1322,6 +1365,264 @@
       '</article>';
   }
 
+  /* ---- residents: check-ins and what was said ---------------------------
+     RA-only, top to bottom. A resident's own copy of the app has no reason
+     to hold what their RA wrote about them, so the route itself asks for the
+     passcode rather than hiding a button. --------------------------------- */
+
+  function viewPeople() {
+    if (!isRa()) {
+      return {
+        title: 'Residents',
+        sub: 'RA staff only',
+        html: '' +
+          '<section class="card">' +
+            '<div class="lockhead">' + icon('lock', 20) +
+              '<div><p class="label" style="margin:0">This screen is for RA staff</p>' +
+              '<p class="small muted" style="margin:4px 0 0">It holds the check-in schedule and ' +
+                'the notes from those conversations, so it stays behind the staff passcode.</p>' +
+              '</div>' +
+            '</div>' +
+            '<button class="btn btn--primary btn--block" type="button" data-action="open-sheet" ' +
+              'data-sheet="staff" style="margin-top:13px">Unlock staff mode</button>' +
+          '</section>'
+      };
+    }
+
+    var cfg = C(), oo = oneOnOneCfg();
+    var duty = dutyStaffFor(today());
+    var all = residentList();
+    var scope = ui.peopleScope || 'mine';
+    var list = scope === 'mine'
+      ? all.filter(function (r) { return r.raId === duty.id; })
+      : all;
+    if (!list.length) list = all;
+
+    if (!ui.personSel || !residentById(ui.personSel)) {
+      ui.personSel = list.length ? list[0].id : null;
+    }
+
+    var left = '', right = '';
+
+    /* What needs doing, before the list of everyone. */
+    var soon = Store.upcomingMeetings();
+    var flags = Store.openFollowUps();
+
+    left += '' +
+      '<div class="cluster">' +
+        '<button class="btn btn--primary grow" type="button" data-action="open-sheet" ' +
+          'data-sheet="schedule" style="min-height:48px">' + icon('clock', 18) +
+          'Schedule a check-in</button>' +
+      '</div>';
+
+    if (soon.length || flags.length) {
+      left += '<section class="card card--open">';
+      if (soon.length) {
+        left += '<p class="label">Next up</p><div class="stack">';
+        soon.slice(0, 3).forEach(function (m) {
+          var who = residentById(m.residentId);
+          left += '' +
+            '<button class="row row--btn" type="button" data-action="pick-person" ' +
+              'data-person="' + esc(m.residentId) + '">' +
+              '<span class="none mono small" style="width:96px;color:var(--accent-ink)">' +
+                esc(fmtDayShort(new Date(m.at))) + '<br>' + esc(fmtClock(m.at)) + '</span>' +
+              '<span class="grow">' +
+                '<span class="row__title">' + esc(who ? who.name : 'Resident') + '</span>' +
+                '<span class="row__sub">' + esc(purposeLabel(m.purposeId)) +
+                  (m.place ? ' &middot; ' + esc(m.place) : '') + '</span>' +
+              '</span>' + icon('chevron', 16) +
+            '</button>';
+        });
+        left += '</div>';
+      }
+      if (flags.length) {
+        left += '<p class="label" style="margin-top:' + (soon.length ? '13px' : '0') + '">' +
+          flags.length + ' marked for follow-up</p><div class="stack">';
+        flags.slice(0, 3).forEach(function (nt) {
+          var who = residentById(nt.residentId);
+          left += '' +
+            '<button class="row row--btn" type="button" data-action="pick-person" ' +
+              'data-person="' + esc(nt.residentId) + '">' +
+              '<span class="grow">' +
+                '<span class="row__title">' + esc(who ? who.name : 'Resident') + '</span>' +
+                '<span class="row__sub">' + esc(nt.text.slice(0, 70)) +
+                  (nt.text.length > 70 ? '&hellip;' : '') + '</span>' +
+              '</span>' + icon('chevron', 16) +
+            '</button>';
+        });
+        left += '</div>';
+      }
+      left += '</section>';
+    }
+
+    left += '' +
+      '<div class="sectionhead">' +
+        '<h2 class="h2">' + (scope === 'mine' ? 'Your residents' : 'Everyone in the hall') + '</h2>' +
+        '<div class="seg" role="group" aria-label="Which residents">' +
+          '<button class="seg__btn" type="button" data-action="people-scope" data-scope="mine" ' +
+            'aria-pressed="' + (scope === 'mine' ? 'true' : 'false') + '">Mine</button>' +
+          '<button class="seg__btn" type="button" data-action="people-scope" data-scope="all" ' +
+            'aria-pressed="' + (scope === 'all' ? 'true' : 'false') + '">All</button>' +
+        '</div>' +
+      '</div>';
+
+    left += '<div class="card card--flush">';
+    list.forEach(function (r) {
+      var next = Store.nextMeetingFor(r.id);
+      var rnotes = Store.notesFor(r.id);
+      var flagged = rnotes.filter(function (x) { return x.followUp; }).length;
+      var sub = next
+        ? 'Check-in ' + fmtDayShort(new Date(next.at)) + ' at ' + fmtClock(next.at)
+        : (rnotes.length
+          ? 'Last note ' + relTime(rnotes[0].at)
+          : 'No check-in booked');
+      left += '' +
+        '<button class="row row--btn' + (r.id === ui.personSel ? ' row--sel' : '') + '" ' +
+          'type="button" data-action="pick-person" data-person="' + esc(r.id) + '" ' +
+          'aria-pressed="' + (r.id === ui.personSel ? 'true' : 'false') + '">' +
+          '<span class="avatar avatar--sm">' + esc(initialsFor(r.name)) + '</span>' +
+          '<span class="grow">' +
+            '<span class="row__title">' + esc(r.name) + '</span>' +
+            '<span class="row__sub">Room ' + esc(r.room) + ' &middot; ' + esc(sub) + '</span>' +
+          '</span>' +
+          (flagged ? '<span class="pill pill--warn none">' + flagged + '</span>' : '') +
+          (next ? '<span class="dot none" style="color:var(--good)"></span>' : '') +
+        '</button>';
+    });
+    left += '</div>';
+
+    left += '<p class="footnote">' + esc(oo.noteWarning || '') + '</p>';
+
+    /* ---- the selected resident ---- */
+    var person = residentById(ui.personSel);
+    if (!person) {
+      right += '<div class="card"><p class="empty">Nobody selected.</p></div>';
+      return { title: 'Residents', sub: list.length + ' people', html: split(left, right) };
+    }
+
+    var next = Store.nextMeetingFor(person.id);
+    var history = Store.meetingsFor(person.id).slice().reverse();
+    var personNotes = Store.notesFor(person.id);
+
+    right += '' +
+      '<section class="card">' +
+        '<div class="spread">' +
+          '<span class="avatar">' + esc(initialsFor(person.name)) + '</span>' +
+          '<div class="grow">' +
+            '<div class="name">' + esc(person.name) + '</div>' +
+            '<div class="small muted" style="margin-top:1px">Room ' + esc(person.room) +
+              ' &middot; ' + esc((staffById(person.raId) || {}).wing || '') + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="divider"></div>' +
+        (next
+          ? '<p class="label" style="margin:0">Next check-in</p>' +
+            '<div class="resultcard">' +
+              '<div class="strongtext">' + esc(fmtDayLong(new Date(next.at))) + ' at ' +
+                esc(fmtClock(next.at)) + '</div>' +
+              '<p class="small muted" style="margin:4px 0 0">' + esc(purposeLabel(next.purposeId)) +
+                ' &middot; ' + esc(next.place) + ' &middot; ' + next.minutes + ' min</p>' +
+            '</div>' +
+            (function () {
+              var pu = purposeById(next.purposeId);
+              if (!pu || !pu.prompts) return '';
+              return '<p class="label" style="margin:12px 0 0">Things to ask</p>' +
+                '<ul class="rulelist">' + pu.prompts.map(function (q) {
+                  return '<li>' + esc(q) + '</li>';
+                }).join('') + '</ul>';
+            })() +
+            '<div class="cluster" style="margin-top:12px">' +
+              '<button class="btn btn--sm" type="button" data-action="meeting-done" ' +
+                'data-meeting="' + esc(next.id) + '">It happened</button>' +
+              '<button class="btn btn--sm" type="button" data-action="meeting-missed" ' +
+                'data-meeting="' + esc(next.id) + '">They did not come</button>' +
+              '<button class="btn btn--sm" type="button" data-action="meeting-delete" ' +
+                'data-meeting="' + esc(next.id) + '">Cancel</button>' +
+            '</div>'
+          : '<p class="small muted" style="margin:0 0 11px">No check-in booked with ' +
+              esc(firstName(person.name)) + '.</p>' +
+            '<button class="btn btn--primary btn--block" type="button" data-action="open-sheet" ' +
+              'data-sheet="schedule" data-person="' + esc(person.id) + '">Schedule one</button>') +
+      '</section>';
+
+    right += '' +
+      '<section class="card">' +
+        '<p class="label">Add a note</p>' +
+        '<form id="note-add-form" data-person="' + esc(person.id) + '"' +
+          (next ? ' data-meeting="' + esc(next.id) + '"' : '') + '>' +
+          '<div class="field">' +
+            '<label for="note-text" class="none-label">What was said, and what happens next</label>' +
+            '<textarea class="textarea" id="note-text" maxlength="900" ' +
+              'placeholder="Agreed to swap the quiet-hours rota with 319. Check back in two weeks."' +
+              '></textarea>' +
+          '</div>' +
+          '<label class="checkrow">' +
+            '<input type="checkbox" id="note-followup">' +
+            '<span>Mark this for follow-up</span>' +
+          '</label>' +
+          '<button class="btn btn--primary btn--block" type="submit" style="margin-top:9px">' +
+            'Save it with ' + esc(firstName(person.name)) + '</button>' +
+        '</form>' +
+      '</section>';
+
+    right += '<section><h2 class="h2">Notes</h2>';
+    if (!personNotes.length) {
+      right += '<div class="card"><p class="empty">Nothing written down yet.</p></div>';
+    } else {
+      right += '<div class="stack">';
+      personNotes.forEach(function (nt) {
+        var m = nt.meetingId ? Store.meetingById(nt.meetingId) : null;
+        right += '' +
+          '<article class="card note' + (nt.followUp ? ' note--flag' : '') + '">' +
+            '<div class="spread" style="align-items:flex-start">' +
+              '<span class="small muted mono grow">' + esc(fmtDayShort(new Date(nt.at))) +
+                ' &middot; ' + esc(fmtClock(nt.at)) +
+                (nt.by ? ' &middot; ' + esc(nt.by) : '') +
+                (m ? ' &middot; ' + esc(purposeLabel(m.purposeId)) : '') + '</span>' +
+              (nt.followUp ? '<span class="pill pill--warn none">Follow up</span>' : '') +
+            '</div>' +
+            '<p class="note__text">' + esc(nt.text) + '</p>' +
+            '<div class="cluster">' +
+              '<button class="btn btn--sm" type="button" data-action="note-flag" data-note="' +
+                esc(nt.id) + '">' + (nt.followUp ? 'Done with it' : 'Follow up') + '</button>' +
+              '<button class="btn btn--sm" type="button" data-action="note-delete" data-note="' +
+                esc(nt.id) + '">Delete</button>' +
+            '</div>' +
+          '</article>';
+      });
+      right += '</div>';
+    }
+    right += '</section>';
+
+    var past = history.filter(function (m) { return m.status !== 'scheduled' || m.at < Date.now(); });
+    if (past.length) {
+      right += '<section><h2 class="h2">Check-in history</h2><div class="card card--flush">';
+      past.forEach(function (m) {
+        right += '' +
+          '<div class="row">' +
+            '<span class="none mono small muted" style="width:76px">' +
+              esc(fmtDayShort(new Date(m.at))) + '</span>' +
+            '<span class="grow">' +
+              '<span class="row__title">' + esc(purposeLabel(m.purposeId)) + '</span>' +
+              '<span class="row__sub">' + esc(m.place) + ' &middot; ' + esc(m.by || '') + '</span>' +
+            '</span>' +
+            '<span class="pill none ' + (m.status === 'done' ? 'pill--good'
+              : m.status === 'missed' ? 'pill--warn' : 'pill--muted') + '">' +
+              (m.status === 'done' ? 'Happened' : m.status === 'missed' ? 'Missed' : 'Booked') +
+            '</span>' +
+          '</div>';
+      });
+      right += '</div></section>';
+    }
+
+    return {
+      title: 'Residents',
+      sub: list.length + (scope === 'mine' ? ' on your wing' : ' in the hall') +
+        (soon.length ? ' &middot; ' + soon.length + ' check-ins booked' : ''),
+      html: split(left, right)
+    };
+  }
+
   /* ---- book a room ------------------------------------------------------ */
 
   function viewRooms() {
@@ -1362,30 +1663,30 @@
                   esc(fmtTimeRange(start, bg.minutes)) + '</p>' +
               '</div>' +
               '<span class="pill ' + (bg.confirmed === true ? 'pill--good'
-                : bg.confirmed === false ? 'pill--crit' : 'pill--muted') + '">' +
-                (bg.confirmed === true ? 'Confirmed'
-                  : bg.confirmed === false ? 'Declined' : 'Waiting on Outlook') + '</span>' +
+                : bg.confirmed === false ? 'pill--warn' : 'pill--muted') + '">' +
+                (bg.confirmed === true ? 'In your calendar'
+                  : bg.confirmed === false ? 'Not saved' : 'Not finished') + '</span>' +
             '</div>' +
             (bg.confirmed === null
-              ? '<p class="small muted" style="margin:9px 0 0">Did the room accept it?</p>' +
+              ? '<p class="small muted" style="margin:9px 0 0">Did you save it in Outlook?</p>' +
                 '<div class="cluster" style="margin-top:7px">' +
                   '<button class="btn btn--sm" type="button" data-action="book-result" ' +
-                    'data-id="' + esc(bg.id) + '" data-ok="1">Yes, it is booked</button>' +
+                    'data-id="' + esc(bg.id) + '" data-ok="1">Yes, it is saved</button>' +
                   '<button class="btn btn--sm" type="button" data-action="book-result" ' +
-                    'data-id="' + esc(bg.id) + '" data-ok="0">No, it declined</button>' +
+                    'data-id="' + esc(bg.id) + '" data-ok="0">No, not yet</button>' +
                 '</div>'
               : '<div class="cluster" style="margin-top:9px">' +
                   (bg.confirmed === false
                     ? '<button class="btn btn--sm" type="button" data-action="open-sheet" ' +
-                      'data-sheet="book" data-space="' + esc(bg.spaceId) + '">Try another time</button>'
+                      'data-sheet="book" data-space="' + esc(bg.spaceId) + '">Start it again</button>'
                     : '') +
                   '<button class="btn btn--sm" type="button" data-action="book-forget" ' +
                     'data-id="' + esc(bg.id) + '">Clear</button>' +
                 '</div>') +
           '</article>';
       });
-      left += '</div><p class="footnote">This list is a reminder, not a record. Only Outlook ' +
-        'knows whether you have the room.</p></section>';
+      left += '</div><p class="footnote">This list is a reminder, not a record. Your Outlook ' +
+        'calendar is where the booking lives.</p></section>';
     }
 
     left += '<section><h2 class="h2">Rooms you can reserve</h2><div class="cards">';
@@ -1424,7 +1725,8 @@
         '<ol class="numsteps">' +
           (bcfg.steps || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') +
         '</ol>' +
-        '<p class="footnote">' + esc(bcfg.accountNote || '') + '</p>' +
+        '<p class="footnote">' + esc(bcfg.accountNote || '') + ' ' +
+          esc(bcfg.availabilityNote || '') + '</p>' +
       '</section>';
 
     if (bcfg.availabilityEmbedUrl) {
@@ -1438,28 +1740,7 @@
               'loading="lazy" referrerpolicy="no-referrer"></iframe>' +
           '</div>' +
         '</section>';
-    } else {
-      right += '' +
-        '<section class="card">' +
-          '<p class="label">Why there is no availability grid here</p>' +
-          '<p class="small muted" style="margin:0 0 9px">' + esc(bcfg.availabilityNote || '') + '</p>' +
-          '<p class="small muted" style="margin:0">Reading a university calendar needs a signed-in ' +
-            'connection to Microsoft 365, which a page like this one has no safe way to hold. ' +
-            'Two ways to fix it, both from your side rather than this app&rsquo;s: publish the ' +
-            'room calendars in Outlook and paste the URL into ' +
-            '<span class="mono">booking.availabilityEmbedUrl</span>, or put a small server in ' +
-            'front of Microsoft Graph.</p>' +
-        '</section>';
     }
-
-    right += '' +
-      '<section class="card card--quiet">' +
-        '<p class="label">The part people get wrong</p>' +
-        '<p class="small" style="margin:0">Typing the room into the Location box does not reserve ' +
-          'it. The room is a mailbox: it has to be <strong>invited</strong>, and it has to ' +
-          '<strong>accept</strong>. The buttons here do that for you, which is the whole reason ' +
-          'this screen exists.</p>' +
-      '</section>';
 
     return {
       title: 'Book a room',
@@ -2097,8 +2378,8 @@
       return {
         title: 'Which room?',
         body: '' +
-          '<p class="small muted" style="margin:0">These are the spaces you have to reserve. ' +
-            'Everything else in the building is first come, first served.</p>' +
+          '<p class="small muted" style="margin:0">These are the spaces you have to reserve by ' +
+            'putting them in an Outlook event. Everything else is first come, first served.</p>' +
           '<div class="optionlist">' +
             rooms.map(function (sp) {
               return '<button class="option option--accent" type="button" data-action="book-space" ' +
@@ -2186,20 +2467,17 @@
           'target="_blank" rel="noopener" data-action="book-sent" data-space="' + esc(space.id) + '">' +
           icon('calendar', 18) + 'Open this event in Outlook</a>' +
         '<button class="btn btn--block" type="button" data-action="book-ics" data-space="' +
-          esc(space.id) + '">Download the invite instead (.ics)</button>' +
+          esc(space.id) + '">Download it instead (.ics)</button>' +
         '<p class="footnote" style="margin:0">' + esc(bcfg.accountNote || '') + '</p>' +
         '<div class="divider"></div>' +
         '<p class="label" style="margin:0">If you would rather do it by hand</p>' +
-        '<p class="small muted" style="margin:0">Make a new Outlook event and copy these two in. ' +
-          'The room has to be invited, not just typed into Location.</p>' +
+        '<p class="small muted" style="margin:0">Make a new Outlook event at that time and put ' +
+          'this in the Location field, exactly as it reads here.</p>' +
         copyRow('Location', bk.location || space.name) +
-        (bk.mailbox ? copyRow('Invite this address', bk.mailbox) : '') +
         '<ol class="numsteps">' +
           (bcfg.steps || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') +
         '</ol>' +
-        '<p class="footnote" style="margin:0">DormLink cannot see your university calendar, so it ' +
-          'cannot tell you whether this slot is free or confirm the booking. Outlook does both ' +
-          'when you send the invite.</p>'
+        '<p class="footnote" style="margin:0">' + esc(bcfg.availabilityNote || '') + '</p>'
     };
   }
 
@@ -2215,12 +2493,166 @@
       '</div>';
   }
 
+  /* ---- schedule a check-in with a resident ------------------------------ */
+
+  function sheetSchedule() {
+    if (!isRa()) return staffBody();
+
+    var step = ui.sheet.step || 0;
+    var oo = oneOnOneCfg();
+    var duty = dutyStaffFor(today());
+    var draft = ui.draft || (ui.draft = {
+      residentId: (ui.sheet.params || {}).person || null,
+      purposeId: null,
+      date: isoDate(addDays(today(), 1)),
+      time: '19:00',
+      minutes: oo.defaultMinutes || 20,
+      place: oo.defaultPlace || ''
+    });
+
+    if (step === 0) {
+      var all = residentList();
+      var mine = all.filter(function (r) { return r.raId === duty.id; });
+      var rows = mine.length ? mine : all;
+      return {
+        title: 'Who with?',
+        body: '' +
+          '<p class="small muted" style="margin:0">Your wing first. Pick anyone in the hall from ' +
+            'the Residents screen if you are covering for someone.</p>' +
+          '<div class="optionlist">' +
+            rows.map(function (r) {
+              var next = Store.nextMeetingFor(r.id);
+              return '<button class="option" type="button" data-action="sched-person" ' +
+                'data-person="' + esc(r.id) + '">' +
+                '<span class="option__text">' + esc(r.name) +
+                  '<span class="option__sub">Room ' + esc(r.room) +
+                    (next ? ' &middot; already booked for ' + esc(fmtDayShort(new Date(next.at))) : '') +
+                  '</span></span>' +
+                icon('chevron', 16) + '</button>';
+            }).join('') +
+          '</div>'
+      };
+    }
+
+    var person = residentById(draft.residentId);
+    if (!person) {
+      return { title: 'Schedule a check-in', body: '<p class="empty">No resident picked.</p>' };
+    }
+
+    if (step === 1) {
+      return {
+        title: 'What is it about?',
+        body: '' +
+          '<p class="small muted" style="margin:0">This is what the note gets filed under later, ' +
+            'so it is worth picking the honest one.</p>' +
+          '<div class="optionlist">' +
+            (oo.purposes || []).map(function (pu) {
+              return '<button class="option' +
+                (pu.id === 'policy' || pu.id === 'wellbeing' ? ' option--accent' : '') +
+                '" type="button" data-action="sched-purpose" data-purpose="' + esc(pu.id) + '">' +
+                '<span class="option__text">' + esc(pu.label) +
+                  '<span class="option__sub">' + esc((pu.prompts || [])[0] || '') + '</span></span>' +
+                icon('chevron', 16) + '</button>';
+            }).join('') +
+          '</div>'
+      };
+    }
+
+    if (step === 2) {
+      var days = [];
+      for (var i = 0; i < 21; i++) days.push(addDays(today(), i));
+      return {
+        title: 'When and where',
+        body: '' +
+          '<p class="small muted" style="margin:0">' + esc(purposeLabel(draft.purposeId)) +
+            ' with ' + esc(person.name) + ', room ' + esc(person.room) + '.</p>' +
+          '<div class="field">' +
+            '<label for="sch-date">Day</label>' +
+            '<select class="select" id="sch-date">' +
+              days.map(function (d) {
+                var v = isoDate(d);
+                return '<option value="' + v + '"' + (v === draft.date ? ' selected' : '') + '>' +
+                  esc(fmtDayLong(d)) + (sameDay(d, today()) ? ' (today)' : '') + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="sch-time">Start</label>' +
+            '<select class="select" id="sch-time">' +
+              timeSlots({}).map(function (t) {
+                return '<option value="' + t[0] + '"' + (t[0] === draft.time ? ' selected' : '') +
+                  '>' + esc(t[1]) + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="sch-place">Where</label>' +
+            '<select class="select" id="sch-place">' +
+              (oo.places || []).map(function (pl) {
+                return '<option value="' + esc(pl) + '"' + (pl === draft.place ? ' selected' : '') +
+                  '>' + esc(pl) + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<p class="label" style="margin:4px 0 0">How long</p>' +
+          '<div class="chiprow">' +
+            [15, 20, 30, 45].map(function (m) {
+              return '<button class="btn btn--sm" type="button" data-action="sched-len" data-min="' +
+                m + '" aria-pressed="' + (draft.minutes === m ? 'true' : 'false') + '">' +
+                m + ' min</button>';
+            }).join('') +
+          '</div>' +
+          '<button class="btn btn--primary btn--block bigbtn" type="button" ' +
+            'data-action="sched-save">Book it</button>'
+      };
+    }
+
+    /* step 3: booked, and the optional handoff to Outlook */
+    var start = bookingStart(draft.date, draft.time);
+    var pu = purposeById(draft.purposeId);
+    var link = composeLink({
+      subject: purposeLabel(draft.purposeId) + ' - ' + person.name,
+      start: start,
+      minutes: draft.minutes,
+      location: draft.place,
+      body: 'Check-in booked through DormLink with ' + person.name + ', room ' + person.room +
+        '.\n\nNotes from this conversation go in DormLink, not here.',
+      to: person.email || ''
+    });
+
+    return {
+      title: 'Booked',
+      body: '' +
+        '<div class="resultcard">' +
+          '<div class="strongtext">' + esc(person.name) + ' &middot; ' +
+            esc(fmtDayLong(start)) + ' at ' + esc(fmtClock(start.getTime())) + '</div>' +
+          '<p class="small muted" style="margin:4px 0 0">' + esc(purposeLabel(draft.purposeId)) +
+            ' &middot; ' + esc(draft.place) + ' &middot; ' + draft.minutes + ' min</p>' +
+        '</div>' +
+        (pu && pu.prompts
+          ? '<p class="label" style="margin:0">Things to ask</p>' +
+            '<ul class="rulelist">' + pu.prompts.map(function (q) {
+              return '<li>' + esc(q) + '</li>';
+            }).join('') + '</ul>'
+          : '') +
+        '<a class="btn btn--block" href="' + esc(link) + '" target="_blank" rel="noopener">' +
+          icon('calendar', 17) + 'Also put it in Outlook' +
+          (person.email ? ' and invite ' + esc(firstName(person.name)) : '') + '</a>' +
+        '<p class="footnote" style="margin:0">A person, unlike a room, does get invited: Outlook ' +
+          'opens with ' + esc(person.email || 'their address') + ' on the To line, and sending it ' +
+          'is what tells them.</p>' +
+        '<button class="btn btn--primary btn--block" type="button" data-action="close-sheet">' +
+          'Done</button>'
+    };
+  }
+
   /* ---- keyboard shortcuts ---------------------------------------------- */
 
   function sheetKeys() {
     var rows = [
       ['1 &ndash; 6', 'Jump to a tab, left to right'],
       ['B', 'Book a room'],
+      ['P', 'Residents, when staff mode is on'],
       ['R', 'Report a study space'],
       ['F', 'Find me a seat'],
       ['H', 'Get help deciding who to call'],
@@ -2376,8 +2808,23 @@
           'are attached automatically, so an alert cannot go out without them.</p>';
     }
 
+    /* Check-ins have a screen of their own, but the duty console is where an
+       RA looks first, so the count belongs here. */
+    var soon = Store.upcomingMeetings();
+    var flags = Store.openFollowUps();
+    body += '' +
+      '<div class="divider"></div>' +
+      '<p class="label" style="margin:0">Your residents</p>' +
+      '<a class="btn btn--block" href="#people" data-action="close-sheet-go" data-go="#people">' +
+        icon('people', 17) +
+        (soon.length ? soon.length + ' check-' + (soon.length === 1 ? 'in' : 'ins') + ' booked'
+          : 'Schedule a check-in') +
+        (flags.length ? ' \u00b7 ' + flags.length + ' to follow up' : '') +
+      '</a>' +
+
     /* Events are RA-only to change, so the controls live in here with the
        rest of the staff writes. */
+      '';
     var mine = Store.addedEvents();
     body += '' +
       '<div class="divider"></div>' +
@@ -2431,6 +2878,7 @@
     raconsole: sheetRaConsole,
     staff: sheetStaff,
     book: sheetBook,
+    schedule: sheetSchedule,
     addevent: sheetAddEvent,
     keys: sheetKeys
   };
@@ -2443,6 +2891,8 @@
     month: null,
     selected: null,
     studyFilter: 'all',
+    peopleScope: 'mine',
+    personSel: null,
     sheet: null,
     draft: null,
     lastFocus: null
@@ -2455,6 +2905,7 @@
     exits: { render: viewExits, tab: 'exits' },
     study: { render: viewStudy, tab: 'study' },
     rooms: { render: viewRooms, tab: 'rooms' },
+    people: { render: viewPeople, tab: 'people' },
     events: { render: viewEvents, tab: 'events' },
     settings: { render: viewSettings, tab: 'settings' }
   };
@@ -2509,6 +2960,12 @@
     byId('appbar-title').innerHTML = out.title;
     byId('appbar-sub').innerHTML = out.sub || '';
     byId('view').innerHTML = out.html;
+    bindView();
+
+    /* The Residents tab is staff-only. Hiding it keeps the bottom bar from
+       showing residents a door they cannot open; the route checks too. */
+    var peopleTab = document.querySelector('.tab[data-tab="people"]');
+    if (peopleTab) peopleTab.hidden = !isRa();
 
     var tabs = document.querySelectorAll('.tab');
     for (var i = 0; i < tabs.length; i++) {
@@ -2523,6 +2980,28 @@
       byId('view').focus();
       window.scrollTo(0, 0);
     }
+  }
+
+  /* Forms that live in a view rather than a sheet have to be rebound after
+     every render, same as the sheet ones. */
+  function bindView() {
+    var form = byId('note-add-form');
+    if (!form) return;
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = byId('note-text').value;
+      if (!String(text).trim()) { byId('note-text').focus(); return; }
+      var made = Store.addNote({
+        residentId: form.getAttribute('data-person'),
+        meetingId: form.getAttribute('data-meeting'),
+        text: text,
+        followUp: byId('note-followup').checked,
+        by: dutyStaffFor(today()).name
+      });
+      if (!made) { openSheet('staff'); return; }
+      render();
+      toast('Note saved');
+    });
   }
 
   /* ---- sheet plumbing --------------------------------------------------- */
@@ -2544,6 +3023,17 @@
         minutes: bcfg.defaultMinutes || 60
       };
       if (ui.draft.spaceId) ui.sheet.step = 1;
+    } else if (name === 'schedule') {
+      var oo = oneOnOneCfg();
+      ui.draft = {
+        residentId: (params && params.person) || null,
+        purposeId: null,
+        date: isoDate(addDays(today(), 1)),
+        time: '19:00',
+        minutes: oo.defaultMinutes || 20,
+        place: oo.defaultPlace || ''
+      };
+      if (ui.draft.residentId) ui.sheet.step = 1;
     } else if (name === 'setup') {
       ui.draft = null;
     }
@@ -2688,14 +3178,18 @@
       });
     }
 
-    var bookDate = byId('book-date');
-    if (bookDate) {
-      bookDate.addEventListener('change', function () { ui.draft.date = bookDate.value; });
-    }
-    var bookTime = byId('book-time');
-    if (bookTime) {
-      bookTime.addEventListener('change', function () { ui.draft.time = bookTime.value; });
-    }
+    /* Every select inside a flow writes straight back to the draft. A chip
+       tap re-renders the sheet from the draft, so a select that only held its
+       value in the DOM would silently snap back. */
+    [['book-date', 'date'], ['book-time', 'time'],
+     ['sch-date', 'date'], ['sch-time', 'time'], ['sch-place', 'place']
+    ].forEach(function (pair) {
+      var el = byId(pair[0]);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        if (ui.draft) ui.draft[pair[1]] = el.value;
+      });
+    });
 
     var range = byId('seats-range');
     if (range) {
@@ -2717,6 +3211,15 @@
       return;
     }
     if (action === 'close-sheet') { closeSheet(); return; }
+    if (action === 'close-sheet-go') {
+      /* Leave the sheet behind without unwinding history, so the hash change
+         below is not undone by the back navigation. */
+      ui.sheet = null;
+      ui.draft = null;
+      window.location.hash = d('go');
+      render();
+      return;
+    }
     if (action === 'sheet-step') { setStep(Number(d('step'))); return; }
 
     /* setup */
@@ -2781,6 +3284,53 @@
 
     /* study */
     if (action === 'study-filter') { ui.studyFilter = d('filter'); render(); return; }
+
+    /* residents, check-ins and notes — every one of these is staff-only, and
+       the store refuses the write as well if staff mode is off */
+    if (action === 'pick-person') {
+      ui.personSel = d('person');
+      if (routeName() !== 'people') { window.location.hash = '#people'; return; }
+      render();
+      /* On a phone the person's page stacks below the list, so a tap has to
+         take you there; on a computer it is already beside you. */
+      if (window.innerWidth < 900) {
+        var cols = document.querySelectorAll('.split__col');
+        if (cols.length > 1) {
+          var smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          cols[1].scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+        }
+      }
+      return;
+    }
+    if (action === 'people-scope') { ui.peopleScope = d('scope'); ui.personSel = null; render(); return; }
+    if (action === 'sched-person') { ui.draft.residentId = d('person'); setStep(1); return; }
+    if (action === 'sched-purpose') { ui.draft.purposeId = d('purpose'); setStep(2); return; }
+    if (action === 'sched-len') { ui.draft.minutes = Number(d('min')); render(); return; }
+    if (action === 'sched-save') {
+      var sd = byId('sch-date'), stm = byId('sch-time'), spl = byId('sch-place');
+      if (sd) ui.draft.date = sd.value;
+      if (stm) ui.draft.time = stm.value;
+      if (spl) ui.draft.place = spl.value;
+      var when = bookingStart(ui.draft.date, ui.draft.time);
+      var made = Store.scheduleMeeting({
+        residentId: ui.draft.residentId,
+        at: when.getTime(),
+        minutes: ui.draft.minutes,
+        place: ui.draft.place,
+        purposeId: ui.draft.purposeId,
+        by: dutyStaffFor(today()).name
+      });
+      if (!made) { openSheet('staff'); return; }
+      ui.personSel = ui.draft.residentId;
+      setStep(3);
+      toast('Check-in booked');
+      return;
+    }
+    if (action === 'meeting-done') { Store.setMeetingStatus(d('meeting'), 'done'); render(); toast('Marked as happened'); return; }
+    if (action === 'meeting-missed') { Store.setMeetingStatus(d('meeting'), 'missed'); render(); toast('Marked as missed'); return; }
+    if (action === 'meeting-delete') { Store.deleteMeeting(d('meeting')); render(); toast('Check-in cancelled'); return; }
+    if (action === 'note-flag') { Store.toggleFollowUp(d('note')); render(); return; }
+    if (action === 'note-delete') { Store.deleteNote(d('note')); render(); toast('Note deleted'); return; }
 
     /* booking a room through Outlook */
     if (action === 'book-space') { ui.draft.spaceId = d('space'); setStep(1); return; }
@@ -2977,6 +3527,11 @@
     }
     if (k === ',') { e.preventDefault(); window.location.hash = '#settings'; return; }
 
+    if (String(k).toLowerCase() === 'p' && isRa()) {
+      e.preventDefault();
+      window.location.hash = '#people';
+      return;
+    }
     var sheets = { b: 'book', r: 'report', f: 'findseat', h: 'help', e: 'evacuate' };
     var want = sheets[String(k).toLowerCase()];
     if (want) { e.preventDefault(); openSheet(want); }

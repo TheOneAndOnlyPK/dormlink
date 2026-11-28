@@ -98,6 +98,54 @@ window.DORMLINK = {
     { id: 'dw', name: 'Dana Whitfield', initials: 'DW', wing: 'Area coordinator' }
   ],
 
+  /* ---- the residents each RA is responsible for -------------------------
+     RAs run one-to-one check-ins with the residents on their wing, and the
+     notes from those conversations are how anything gets followed up.
+
+     READ THIS BEFORE YOU PUT REAL NAMES HERE. In the United States a note an
+     RA writes about a resident is part of that student's education record
+     under FERPA, and the university has a system of record for it. This
+     prototype keeps notes in one browser's localStorage, unencrypted, with
+     no login and no audit trail: anyone holding that laptop can read them.
+     That is fine for a demo with invented people and wrong for real ones.
+     Before this carries a real conversation, ask residence life which system
+     the notes belong in, and have this one write there instead. ------------ */
+  residents: [
+    { id: 'p1', name: 'Alex Mercer', room: '317', raId: 'ja', email: 'alex.mercer@example.edu' },
+    { id: 'p2', name: 'Bea Olsson', room: '318', raId: 'ja', email: 'bea.olsson@example.edu' },
+    { id: 'p3', name: 'Caleb Ihejirika', room: '319', raId: 'ja', email: 'caleb.i@example.edu' },
+    { id: 'p4', name: 'Dani Fuentes', room: '320', raId: 'ja', email: 'dani.fuentes@example.edu' },
+    { id: 'p5', name: 'Emre Kaya', room: '321', raId: 'ja', email: 'emre.kaya@example.edu' },
+    { id: 'p6', name: 'Farah Siddiqui', room: '322', raId: 'ja', email: 'farah.s@example.edu' },
+    { id: 'p7', name: 'Gus Lindqvist', room: '412', raId: 'ta', email: 'gus.l@example.edu' },
+    { id: 'p8', name: 'Hana Watanabe', room: '413', raId: 'ta', email: 'hana.w@example.edu' },
+    { id: 'p9', name: 'Ivo Marchetti', room: '414', raId: 'ta', email: 'ivo.m@example.edu' },
+    { id: 'p10', name: 'Jules Harper', room: '212', raId: 'rs', email: 'jules.harper@example.edu' },
+    { id: 'p11', name: 'Kiran Patel', room: '213', raId: 'rs', email: 'kiran.patel@example.edu' },
+    { id: 'p12', name: 'Lena Brandt', room: '112', raId: 'mo', email: 'lena.brandt@example.edu' }
+  ],
+
+  /* ---- one-to-one check-ins ---------------------------------------------
+     `purposes` are the reasons an RA books time with a resident. Keeping
+     them as a short list rather than free text means a note can later be
+     found by what the conversation was about. `promptsFor` gives the RA
+     something to ask, which matters most for the conversations nobody
+     enjoys starting. ------------------------------------------------------ */
+  oneOnOne: {
+    defaultMinutes: 20,
+    defaultPlace: '3 East lounge',
+    places: ['3 East lounge', 'Duty desk, first floor', 'Basement group room', 'Hartwick Cafe', 'Their room'],
+    purposes: [
+      { id: 'firstmonth', label: 'First-month check-in', prompts: ['How is the room working out?', 'Have you found people to eat with?', 'Anything you expected that has not happened?'] },
+      { id: 'midsem', label: 'Mid-semester check-in', prompts: ['How are classes going?', 'Are you sleeping?', 'What would make this floor better?'] },
+      { id: 'roommate', label: 'Roommate conversation', prompts: ['What has been happening, in your words?', 'What have you already tried?', 'What would a good outcome look like?'] },
+      { id: 'followup', label: 'Follow-up', prompts: ['Has anything changed since we spoke?', 'Did the thing we agreed happen?'] },
+      { id: 'wellbeing', label: 'Wellbeing check', prompts: ['How have the last couple of weeks been?', 'Who else knows about this?', 'Would it help if I walked over with you?'] },
+      { id: 'policy', label: 'Policy conversation', prompts: ['Tell me what happened.', 'What is your understanding of the rule?', 'What happens next, and by when?'] }
+    ],
+    noteWarning: 'Prototype only: these notes sit unencrypted in this browser. Do not write anything here about a real resident.'
+  },
+
   /* ---- the duty rotation ----------------------------------------------
      `rotation[0]` is on duty on `rotationEpoch`, and it repeats from there.
      Put one-off swaps in `scheduleOverrides` keyed by date. --------------- */
@@ -130,40 +178,36 @@ window.DORMLINK = {
   },
 
   /* ---- reserving a room through Outlook --------------------------------
-     Some spaces are only bookable by putting the room in an Outlook event.
-     This app cannot see your university calendar: a page served from GitHub
-     Pages has no way to read an Exchange mailbox, and it should not hold
-     anyone's credentials. What it CAN do is prepare the event correctly and
-     hand it to Outlook, which is where the booking actually happens.
+     These spaces are booked by making an Outlook event and setting its
+     LOCATION to the room. The room is a place on the event, not a person on
+     the invitation, so nothing is sent to it and nothing replies.
 
-     Two handoffs, both free of any login on this side:
+     This app prepares that event and hands it over. Two ways, neither of
+     which needs a login on this side:
        1. `composeUrl` opens Outlook on the web with the subject, times and
-          room already filled in. Check it against your tenant: most are
+          location already filled in. Check it against your tenant: most are
           outlook.office.com, some are outlook.office365.com, and a personal
           account is outlook.live.com.
-       2. A generated .ics invite, for Outlook desktop and Apple Calendar.
+       2. A generated .ics file, for Outlook desktop and Apple Calendar.
 
-     `mailbox` is what makes a booking real. In Exchange a room is a resource
-     mailbox: inviting it is what gets you the room, and the Location text
-     alone reserves nothing. Get the real addresses from your IT service desk.
+     The `location` on each space has to match what your housing office uses,
+     character for character, because that string is the booking.
 
      `availabilityEmbedUrl` is optional and empty by default. Outlook can
      publish a calendar and give you an HTML URL; paste one here and the Book
-     tab shows it in a frame so residents can see what is already taken.
-     Without it the app is honest that it cannot show availability. ---------- */
+     tab shows it in a frame so residents can see what is already taken. ----- */
   booking: {
     enabled: true,
     composeUrl: 'https://outlook.office.com/calendar/deeplink/compose',
     defaultMinutes: 60,
     lengthOptions: [30, 60, 90, 120],
     availabilityEmbedUrl: '',
-    availabilityNote: 'No published room calendar is connected yet, so this app cannot tell you whether a slot is already taken. Outlook will say when you send the invite.',
-    accountNote: 'Sign in with your university account, not a personal one. A room will not accept an invite from outside the university.',
+    availabilityNote: 'This app cannot see what is already booked. Check the room calendar in Outlook before you save.',
+    accountNote: 'Use your university account, not a personal one.',
     steps: [
-      'Open the event in Outlook from the button below. The subject, time and room are already filled in.',
-      'Check that the room is listed under Invite attendees, or use Room Finder and pick it from the list.',
-      'Send the invite. You are not booked until you send it.',
-      'Wait for the reply. The room mailbox accepts or declines within about a minute, and a decline usually means someone else has it.'
+      'Open the event in Outlook from the button below. The subject, time and location are already filled in.',
+      'Check the Location field reads exactly as it does here. Room Finder will also set it for you.',
+      'Save the event. The room is booked under that location.'
     ]
   },
 
@@ -176,12 +220,12 @@ window.DORMLINK = {
       id: 'study3e', name: '3 East study room', where: 'Floor 3, beside Stair B', seats: 6,
       booking: {
         location: 'Hartwick Hall 3 East Study Room',
-        mailbox: 'hart-3east-study@example.edu',
         maxMinutes: 120,
         hours: '8:00 AM to 11:00 PM',
         rules: [
           'Two hours at a time, and you can only hold one booking a day',
           'The room unlocks with your ID card five minutes before the start',
+          'Check the room calendar in Outlook first so you do not double-book',
           'A booking lapses if nobody arrives within fifteen minutes'
         ]
       }
@@ -190,7 +234,6 @@ window.DORMLINK = {
       id: 'group', name: 'Basement group room', where: 'Basement, has whiteboards', seats: 8,
       booking: {
         location: 'Hartwick Hall Basement Group Room',
-        mailbox: 'hart-basement-group@example.edu',
         maxMinutes: 180,
         hours: '7:00 AM to midnight',
         rules: [
@@ -206,13 +249,12 @@ window.DORMLINK = {
       id: 'cafe', name: 'Hartwick Cafe tables', where: 'First floor', seats: 24, closed: true, opensAt: '7:00 AM',
       booking: {
         location: 'Hartwick Hall Cafe Back Tables',
-        mailbox: 'hart-cafe-tables@example.edu',
         maxMinutes: 90,
         hours: '7:00 AM to 4:00 PM',
         rules: [
           'Only the four back tables are bookable',
           'Ninety minutes at a time',
-          'The cafe is closed outside those hours and a booking will be declined'
+          'The cafe is closed outside those hours, so do not book then'
         ]
       }
     }

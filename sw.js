@@ -10,7 +10,7 @@
    never a copy from last week. The cache is the offline fallback only.
    ============================================================================ */
 
-var CACHE = 'dormlink-v3';
+var CACHE = 'dormlink-v4';
 
 var SHELL = [
   './',

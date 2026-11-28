@@ -3,8 +3,9 @@
    ----------------------------------------------------------------------------
    Everything that changes while the app is open: who you are, the RA's status,
    the active alert, resident noise reports, event RSVPs, the RA's own event
-   changes, the room bookings you have prepared, and whether you have checked
-   in at the muster point.
+   changes, the room bookings you have prepared, the one-to-one meetings an RA
+   has scheduled with residents and the notes from them, and whether you have
+   checked in at the muster point.
 
    Two kinds of writing live here, and the difference is deliberate.
    ANY RESIDENT may add a noise or seat report and may RSVP: those are the
@@ -25,8 +26,8 @@
 window.DormLinkStore = (function () {
   'use strict';
 
-  var KEY = 'dormlink.state.v3';
-  var VERSION = 3;
+  var KEY = 'dormlink.state.v4';
+  var VERSION = 4;
   var REPORT_TTL_MIN = 45;
 
   var cache = null;
@@ -61,6 +62,8 @@ window.DormLinkStore = (function () {
       tourSeen: false,
       events: { added: [], cancelled: [] },
       bookings: [],
+      meetings: [],
+      notes: [],
       status: {
         state: status.state || 'out_of_building',
         note: status.note || '',
@@ -337,6 +340,143 @@ window.DormLinkStore = (function () {
     return persist(s);
   }
 
+  /* ---- one-to-one meetings and the notes from them ----------------------
+     All of this is RA-only, both to write and to read: a resident's own
+     phone has no reason to hold what their RA wrote about them, and the view
+     that shows it is behind the same staff check.
+
+     Notes live beside the resident, and a note made during a meeting keeps
+     the meeting's id, so the thread of "we agreed X in October, did X
+     happen" survives. Nothing here is deleted on a schedule, because a
+     follow-up six weeks later is the whole point. ------------------------- */
+
+  function meetings() {
+    var s = get();
+    if (!s.meetings) s.meetings = [];
+    return s.meetings;
+  }
+
+  function notes() {
+    var s = get();
+    if (!s.notes) s.notes = [];
+    return s.notes;
+  }
+
+  function byWhen(a, b) { return a.at - b.at; }
+
+  function meetingsFor(residentId) {
+    return meetings()
+      .filter(function (m) { return m.residentId === residentId; })
+      .sort(byWhen);
+  }
+
+  function nextMeetingFor(residentId) {
+    var now = Date.now();
+    var up = meetingsFor(residentId).filter(function (m) {
+      return m.status === 'scheduled' && m.at >= now;
+    });
+    return up.length ? up[0] : null;
+  }
+
+  function upcomingMeetings() {
+    var now = Date.now() - 60 * 60000;
+    return meetings()
+      .filter(function (m) { return m.status === 'scheduled' && m.at >= now; })
+      .sort(byWhen);
+  }
+
+  function notesFor(residentId) {
+    return notes()
+      .filter(function (n) { return n.residentId === residentId; })
+      .sort(function (a, b) { return b.at - a.at; });
+  }
+
+  function meetingById(id) {
+    var list = meetings();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  /* RA only. Returns the meeting, or null when staff mode is off. */
+  function scheduleMeeting(input) {
+    var s = get();
+    if (!s.raMode) return null;
+    var m = {
+      id: 'm' + Date.now(),
+      residentId: input.residentId,
+      at: input.at,
+      minutes: input.minutes || 20,
+      place: input.place || '',
+      purposeId: input.purposeId || '',
+      status: 'scheduled',
+      by: input.by || '',
+      madeAt: Date.now()
+    };
+    meetings().push(m);
+    persist(s);
+    return m;
+  }
+
+  function setMeetingStatus(id, status) {
+    var s = get();
+    if (!s.raMode) return false;
+    var m = meetingById(id);
+    if (!m) return false;
+    m.status = status;
+    persist(s);
+    return true;
+  }
+
+  function deleteMeeting(id) {
+    var s = get();
+    if (!s.raMode) return false;
+    s.meetings = meetings().filter(function (m) { return m.id !== id; });
+    /* The notes stay: what was said outlives the appointment it was said in. */
+    notes().forEach(function (n) { if (n.meetingId === id) n.meetingId = null; });
+    persist(s);
+    return true;
+  }
+
+  /* RA only. Returns the note, or null when staff mode is off. */
+  function addNote(input) {
+    var s = get();
+    if (!s.raMode) return null;
+    var note = {
+      id: 'n' + Date.now(),
+      residentId: input.residentId,
+      meetingId: input.meetingId || null,
+      text: String(input.text || '').trim(),
+      followUp: !!input.followUp,
+      by: input.by || '',
+      at: Date.now()
+    };
+    if (!note.text) return null;
+    notes().push(note);
+    persist(s);
+    return note;
+  }
+
+  function toggleFollowUp(noteId) {
+    var s = get();
+    if (!s.raMode) return false;
+    notes().forEach(function (n) { if (n.id === noteId) n.followUp = !n.followUp; });
+    persist(s);
+    return true;
+  }
+
+  function deleteNote(noteId) {
+    var s = get();
+    if (!s.raMode) return false;
+    s.notes = notes().filter(function (n) { return n.id !== noteId; });
+    persist(s);
+    return true;
+  }
+
+  function openFollowUps() {
+    return notes().filter(function (n) { return n.followUp; })
+      .sort(function (a, b) { return b.at - a.at; });
+  }
+
   /* ---- staff access -----------------------------------------------------
      The single door into RA mode. A resident cannot turn it on without the
      passcode from data.js, and every RA-only write checks `raMode`.
@@ -398,6 +538,19 @@ window.DormLinkStore = (function () {
     cancelEvent: cancelEvent,
     restoreEvent: restoreEvent,
     bookings: bookings,
+    meetings: meetings,
+    meetingsFor: meetingsFor,
+    meetingById: meetingById,
+    nextMeetingFor: nextMeetingFor,
+    upcomingMeetings: upcomingMeetings,
+    scheduleMeeting: scheduleMeeting,
+    setMeetingStatus: setMeetingStatus,
+    deleteMeeting: deleteMeeting,
+    notesFor: notesFor,
+    addNote: addNote,
+    toggleFollowUp: toggleFollowUp,
+    deleteNote: deleteNote,
+    openFollowUps: openFollowUps,
     addBooking: addBooking,
     setBookingResult: setBookingResult,
     forgetBooking: forgetBooking,

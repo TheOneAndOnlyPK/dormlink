@@ -28,7 +28,8 @@ sheet over the top, with its own steps and an end state.
 | **Walk me out** | Six steps from your door to the muster point, with a progress bar, the floor plan drawn at the stairwell step, and a check-in at the end. Works as a practice run when no alarm is sounding. |
 | **Report a space** | Three noise buttons and a seat slider, then a confirmation showing the card you just changed. |
 | **Find a seat** | Ranks the open spaces and names one, with the reason. Quiet dominates; a space reported full is pushed down however quiet it is. |
-| **Book a room** | Pick a reservable space, a day, a start time and a length. The app builds the Outlook event and hands it over: a prefilled compose link, or a downloadable invite. |
+| **Book a room** | Pick a reservable space, a day, a start time and a length. The app builds the Outlook event with the room in its Location field and hands it over: a prefilled compose link, or a downloadable `.ics`. |
+| **Schedule a check-in** | RA-only. Pick a resident, what the conversation is about, when and where. It is booked in the app, with prompts to ask, and can go into Outlook with the resident invited. |
 | **Duty controls** | RA-only. Set your status, post a templated alert, add updates, post the all-clear, add and cancel events. |
 
 ## Who can change what
@@ -41,6 +42,8 @@ Two different answers, for two different reasons.
 | Report noise and free seats | **yes** | yes |
 | RSVP to an event | **yes** | yes |
 | Prepare a room booking | yes | yes |
+| See the resident roster, check-ins and notes | no | yes |
+| Schedule a check-in, write a note | no | yes |
 | Set the duty status | no | yes |
 | Post, update or clear an alert | no | yes |
 | Add or cancel an event | no | yes |
@@ -72,6 +75,7 @@ your university login, checked on a server.
 | **Exits** | A floor plan you can touch. Tap any stairwell and it draws the corridor route from your room and gives the distance; tap any room to see its nearest exit or make it yours. |
 | **Study** | Resident-reported noise and seats. Reports expire after 45 minutes. |
 | **Book** | The spaces you have to reserve, what the rules are, and the handoff to Outlook. |
+| **Residents** | RA-only, and hidden from the tab bar otherwise. Your wing, who has a check-in booked, what needs following up, and every note filed against the person it is about. |
 | **Events** | A month grid with event dots, RSVPs with live counts, and month navigation. RA staff get add and cancel here. |
 
 ## Three decisions worth knowing about
@@ -97,37 +101,64 @@ surveyed distances from the housing office.
 
 ## Booking a room through Outlook
 
-Some spaces are only bookable by making an Outlook event and putting the room on it. This
-app does that part for you, and is honest about the part it cannot do.
+These spaces are booked by making an Outlook event and setting its **Location** to the
+room. The room is a place on the event, not a person on the invitation: nothing is sent to
+it and nothing replies. The app does that part for you.
 
 **What it does.** You pick the room, the day, the start time and the length, and it builds
-the event: subject, local start and end, the room in Location, and the room's resource
-mailbox as an invited attendee. Then one of two handoffs — a prefilled Outlook-on-the-web
-compose link, or a downloadable `.ics` for Outlook desktop and Apple Calendar. If you
-would rather do it by hand, the exact Location string and the exact mailbox address are
-on screen with copy buttons, next to the four steps.
+the event — subject, local start and end, and the room in Location — then hands it over:
+a prefilled Outlook-on-the-web compose link, or a downloadable `.ics` for Outlook desktop
+and Apple Calendar. If you would rather do it by hand, the exact Location string is on
+screen with a copy button next to the three steps, because that string is the booking and
+it has to match what the housing office uses.
 
-**The part people get wrong, and the reason this screen exists.** Typing the room into the
-Location box reserves nothing. In Exchange a room is a mailbox: it has to be *invited*,
-and it has to *accept*. The handoff always invites it.
-
-**What it cannot do, and why.** It cannot tell you whether a slot is already taken, and it
-cannot confirm your booking. Reading a university calendar means a signed-in connection to
-Microsoft 365, and a page served from GitHub Pages has nowhere safe to hold one — this app
-never asks for a password and never holds a token. So after the handoff it asks you
-whether the room accepted, rather than claiming to know. Two ways to close that gap, both
-from your side:
+**What it cannot do.** It cannot tell you whether a slot is already taken. Reading a
+university calendar means a signed-in connection to Microsoft 365, and a page served from
+GitHub Pages has nowhere safe to hold one — this app never asks for a password and never
+holds a token. Check the room calendar in Outlook before you save, or close the gap from
+your side:
 
 1. **Publish the room calendars in Outlook** and paste the HTML URL into
    `booking.availabilityEmbedUrl` in `data.js`. The Book screen then shows what is already
    taken, in a frame, read-only. No code change.
 2. **Put a small server in front of Microsoft Graph.** That needs an Azure AD app
    registration and admin consent from your IT service desk, and it is the only route to
-   real availability and real confirmation.
+   live availability.
 
 Everything else is in `data.js`: `booking` for the tenant's compose URL and the steps, and
-a `booking` block on each study space for its Location string, its mailbox, its hours and
-its rules.
+a `booking` block on each study space for its Location string, hours, maximum length and
+rules. If your university instead books some rooms as resource mailboxes — where you
+invite the room and it accepts or declines — that is a different mechanism, and the
+compose link would need the mailbox address on its `to` parameter.
+
+## Check-ins and notes
+
+An RA's real work is the one-to-one conversations, and the follow-up afterwards. The
+**Residents** screen holds both, and it is staff-only end to end: hidden from the tab bar,
+and the route itself asks for the passcode rather than showing a door that does not open.
+
+**Scheduling.** Pick a resident from your wing, say what the conversation is about —
+first-month, mid-semester, roommate, follow-up, wellbeing, policy — then the day, time,
+place and length. It is booked in the app. Optionally it also goes into Outlook, and here
+the resident *is* invited: a person belongs on the To line, unlike a room.
+
+**During.** Each kind of conversation carries two or three prompts, shown on the booking
+and again on the resident's page. They matter most for the conversations nobody enjoys
+starting.
+
+**Afterwards.** Write the note on the resident's page. A note written while a check-in is
+booked is filed against that check-in, so "we agreed X in October, did X happen" survives
+as a thread rather than a memory. Mark anything that needs chasing and it surfaces at the
+top of the screen until you clear it. Check-ins can be marked as happened or missed, and
+the history stays with the person.
+
+> **Before this holds a real conversation.** In the United States a note an RA writes
+> about a resident is part of that student's education record under FERPA, and your
+> university already has a system of record for it. This prototype keeps notes in one
+> browser's localStorage, unencrypted, with no login and no audit trail — turning staff
+> mode off hides the screen but does not hide the data from anyone holding the laptop.
+> That is fine for a demo with invented people and wrong for real ones. Ask residence life
+> which system the notes belong in, and have this one write there instead.
 
 ## On a computer as well as a phone
 
@@ -140,6 +171,7 @@ of the window, and these work:
 |---|---|
 | `1` – `6` | Jump to a tab, left to right |
 | `B` `R` `F` `H` `E` | Book a room / Report a space / Find a seat / Get help / Walk me out |
+| `P` | Residents, when staff mode is on |
 | `,` | Settings |
 | `?` | The shortcut list |
 | `Esc` | Close whatever is open |
@@ -150,7 +182,8 @@ Shortcuts are ignored while you are typing in a field.
 
 Residents read, report and RSVP. RA staff also write the notices and the calendar. Unlock
 **staff mode** in Settings with the passcode (`4120` in the demo) to get the duty console:
-your status, the alert composer, updates, the all-clear, and adding or cancelling events.
+your status, the alert composer, updates, the all-clear, adding or cancelling events, and
+the Residents screen with its check-ins and notes.
 The controls appear inline on the screens residents already use rather than in a separate
 admin app, so a duty RA can change status in two taps.
 
@@ -190,8 +223,10 @@ throughout. Replace:
 - `floors` — room ranges per floor, or named spaces for floors without bedrooms
 - `staff` and `rotation` — your RAs and the duty rotation
 - `studySpaces` — the rooms people actually study in, with seat counts. Add a `booking`
-  block (Location string, resource mailbox, hours, max length, rules) to any space that
-  has to be reserved
+  block (Location string, hours, max length, rules) to any space that has to be reserved
+- `residents` — who lives where and which RA has them. Read the FERPA note above the list
+  before you put real names in it
+- `oneOnOne` — the kinds of check-in, the prompts for each, and where they happen
 - `events` — use real `date` values like `"2026-11-28"` instead of `dayOffset`
 
 Dates in the demo are written as offsets from today so the prototype never looks stale.
@@ -204,7 +239,7 @@ index.html     app shell: header, view container, tab bar
 app.css        design tokens, then components; light and dark
 data.js        ALL building content — the file you edit
 store.js       live state in localStorage, report expiry, and the staff gate
-app.js         routing, the seven screens, the flows and the Outlook handoff
+app.js         routing, the nine screens, the flows and the Outlook handoffs
 sw.js          offline cache for the app shell
 icons/         app icons, generated from icon.svg
 ```
@@ -246,15 +281,17 @@ The prototype stops short of being multi-user. In rough order:
    staff login.
 3. **Push notifications.** Installed web apps support push on Android and on iOS 16.4+.
    An alert should reach a sleeping phone.
-4. **Microsoft Graph for room bookings.** The handoff works, but real availability and a
-   real confirmation need a server, an Azure AD app registration and admin consent.
-   Publishing the room calendars and setting `booking.availabilityEmbedUrl` is the
-   no-code half of this and worth doing first.
-5. **Surveyed exit distances.** The app estimates them from corridor geometry. Real
+4. **Notes in the system of record.** The check-in notes are the part that most needs a
+   real backend: a login, an audit trail, and the university's own retention rules. Until
+   then the screen carries a warning instead of real names.
+5. **Microsoft Graph for room bookings.** The handoff works, but live availability needs a
+   server, an Azure AD app registration and admin consent. Publishing the room calendars
+   and setting `booking.availabilityEmbedUrl` is the no-code half and worth doing first.
+6. **Surveyed exit distances.** The app estimates them from corridor geometry. Real
    numbers, checked against the posted plan, should replace the estimate.
-6. **Report trust.** Rate limiting and some weighting, so one person cannot mark every
+7. **Report trust.** Rate limiting and some weighting, so one person cannot mark every
    space "loud".
-7. **Real floor plans.** The schematic is built from room ranges. Tracing the actual plans
+8. **Real floor plans.** The schematic is built from room ranges. Tracing the actual plans
    would be better.
 
 ## License
