@@ -107,6 +107,10 @@
 
 * { box-sizing: border-box; }
 
+/* A class that sets `display` out-specifies the browser's own [hidden] rule,
+   so say it once, loudly, or hiding an element by attribute silently fails. */
+[hidden] { display: none !important; }
+
 html { height: 100%; }
 
 body {
@@ -860,7 +864,7 @@ a:hover { color: var(--accent-ink); }
   left: 50%;
   bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 40;
+  z-index: 60;
   max-width: calc(100% - 40px);
   background: var(--fg);
   color: var(--bg);
@@ -870,3 +874,405 @@ a:hover { color: var(--accent-ink); }
   font-weight: 600;
   box-shadow: var(--shadow);
 }
+
+/* ========================================================================
+   The interactive layer: a home that launches tasks, and sheets that run
+   them. Everything below exists so the app is operated rather than read.
+   ===================================================================== */
+
+/* ---- the hero that answers "what matters right now" ------------------ */
+
+.hero {
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.hero--alert { background: var(--band); border-color: var(--band); color: var(--band-fg); }
+.hero--alert .hero__meta { color: var(--band-fg-3); }
+.hero--alert .hero__sub { color: var(--band-fg-2); }
+
+.hero__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.hero__title {
+  margin: 10px 0 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.hero__sub { margin: 6px 0 0; font-size: 12px; color: var(--fg-2); }
+.hero__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+.hero__actions .btn { flex: 1 1 auto; min-width: 120px; }
+
+/* ---- "what do you need?" ---------------------------------------------- */
+
+.intents {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.intent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 104px;
+  padding: 13px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+.intent:hover { background: var(--surface-3); color: var(--fg); }
+.intent:active { transform: scale(.985); }
+.intent__icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+}
+.intent--crit .intent__icon { background: var(--crit-bg); color: var(--crit); }
+.intent--good .intent__icon { background: var(--good-bg); color: var(--good); }
+.intent--warn .intent__icon { background: var(--warn-bg); color: var(--warn); }
+.intent__label { font-size: 14px; font-weight: 600; line-height: 1.2; }
+.intent__meta { font-size: 11px; color: var(--fg-2); margin-top: -4px; }
+
+/* ---- the first-run explainer ------------------------------------------ */
+
+.tourcard { background: var(--accent-bg); border-radius: var(--radius-lg); padding: 15px 16px; }
+.tourcard .label { color: var(--accent-ink); }
+.tourlist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 11px; }
+.tourlist li { display: flex; gap: 11px; }
+.tourlist b {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tourlist h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.tourlist p { margin: 2px 0 0; font-size: 12px; line-height: 1.4; color: var(--fg-2); }
+
+/* ---- sheets: where every flow runs ------------------------------------ */
+
+body.sheet-open { overflow: hidden; }
+
+.sheet { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+.sheet__backdrop { position: absolute; inset: 0; background: rgba(6, 10, 13, .55); border: 0; }
+
+.sheet__panel {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 92vh;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-top-left-radius: 18px;
+  border-top-right-radius: 18px;
+  box-shadow: 0 -8px 40px rgba(0, 0, 0, .35);
+  animation: sheet-in .18s ease-out;
+}
+@keyframes sheet-in { from { transform: translateY(14px); opacity: .6; } to { transform: none; opacity: 1; } }
+
+.sheet__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.sheet__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.015em;
+}
+.sheet__close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--fg-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.sheet__close:hover { color: var(--fg); }
+
+.sheet__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+/* ---- big tappable options inside a flow -------------------------------- */
+
+.optionlist { display: flex; flex-direction: column; gap: 8px; }
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.option:hover { background: var(--surface-3); }
+.option__text { flex: 1; min-width: 0; }
+.option__sub { display: block; font-size: 11px; color: var(--fg-2); margin-top: 2px; font-weight: 400; }
+.option__mark { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.option--crit .option__mark { background: var(--crit); }
+.option--accent .option__mark { background: var(--accent); }
+.option[aria-pressed="true"] { border-width: 2px; border-color: var(--accent); background: var(--accent-bg); }
+
+/* ---- progress through a guide ------------------------------------------ */
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.progress__track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-strong);
+  overflow: hidden;
+}
+.progress__bar { height: 6px; background: var(--accent); border-radius: 3px; transition: width .2s ease; }
+.progress__count { flex: none; font-family: var(--font-mono); font-size: 11px; color: var(--fg-2); }
+
+.stepcard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+.stepcard__n {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.stepcard__title {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+.stepcard__detail { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--fg-2); }
+
+.donelist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.donelist li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  color: var(--fg-2);
+}
+.donelist svg { flex: none; color: var(--good); }
+.donelist li.is-next { color: var(--fg); font-weight: 600; }
+
+/* ---- the seats slider --------------------------------------------------- */
+
+.slider { display: flex; flex-direction: column; gap: 9px; }
+.slider__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.slider__value { font-family: var(--font-mono); font-size: 19px; font-variant-numeric: tabular-nums; }
+.slider__hint { font-size: 11px; color: var(--fg-2); }
+
+input[type="range"].range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 34px;
+  background: transparent;
+  cursor: pointer;
+  margin: 0;
+}
+input[type="range"].range::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line-strong);
+}
+input[type="range"].range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  margin-top: -11px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+}
+input[type="range"].range::-moz-range-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line-strong);
+}
+input[type="range"].range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid var(--surface);
+}
+
+/* ---- the room picker ---------------------------------------------------- */
+
+.roomgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.roomgrid button {
+  min-height: 46px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.roomgrid button:hover { background: var(--surface-3); }
+.roomgrid button[aria-pressed="true"] {
+  border-width: 2px;
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* ---- the floor plan, now tappable --------------------------------------- */
+
+.plan__cell, .plan__stair {
+  font-family: var(--font-mono);
+  cursor: pointer;
+  transition: transform .1s ease;
+}
+button.plan__cell, button.plan__stair { appearance: none; -webkit-appearance: none; }
+.plan__cell:hover, .plan__stair:hover { filter: brightness(1.08); }
+.plan__cell:active, .plan__stair:active { transform: scale(.96); }
+
+.plan__cell--sel {
+  border: 2px solid var(--fg);
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.plan__stair--sel { border-width: 2px; box-shadow: 0 0 0 3px var(--accent-bg); }
+.plan__corridor--route { background: var(--accent-bg); color: var(--accent-ink); font-weight: 600; }
+
+.detailpanel {
+  margin-top: 11px;
+  background: var(--surface-3);
+  border-radius: var(--radius);
+  padding: 12px 13px;
+}
+.detailpanel__title { font-size: 13px; font-weight: 600; }
+.detailpanel__sub { font-size: 11px; color: var(--fg-2); margin-top: 3px; }
+.detailpanel .cluster { margin-top: 10px; }
+
+/* ---- RSVP ---------------------------------------------------------------- */
+
+.rsvp {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rsvp:hover { background: var(--surface-3); }
+.rsvp[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--good-bg);
+  color: var(--good);
+}
+.rsvp__count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; opacity: .8; }
+
+/* ---- misc --------------------------------------------------------------- */
+
+.bigbtn { min-height: 54px; font-size: 15px; }
+
+.resultcard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+.resultcard--crit { border-left-color: var(--crit); }
+
+.saybox {
+  background: var(--surface-3);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.checkedin {
+  background: var(--good-bg);
+  color: var(--good);
+  border-radius: var(--radius);
+  padding: 14px;
+  text-align: center;
+}
+.checkedin b { display: block; font-family: var(--font-display); font-size: 18px; }
+.checkedin span { display: block; font-size: 12px; margin-top: 4px; }

@@ -20,6 +20,8 @@ window.DORMLINK = {
     name: 'Hartwick Hall',
     musterPoint: 'Parking Lot 4, east side',
     musterNote: 'Stay off Shortlidge Road so the fire lane stays clear.',
+    quietHoursStart: '22:00',
+    quietHoursEnd: '08:00',
     quietHours: '10:00 PM - 8:00 AM',
     planRevised: 'August 2026',
     aed: 'First floor lobby, beside the mail room',
@@ -29,16 +31,23 @@ window.DORMLINK = {
     lastDrillTime: '2:10 PM'
   },
 
-  /* ---- who is using the app -------------------------------------------
-     In a real deployment this comes from the resident's login, and the exit
-     distances are stored per room by the housing office. ------------------ */
+  /* ---- the resident the app opens with --------------------------------
+     Only a fallback. On first run the app asks which room is yours and
+     stores the answer; everything after that is derived from it. --------- */
   resident: {
     room: '317B',
-    floorId: '3',
-    wing: '3 East',
-    nearestStair: 'B',
-    directions: 'Turn left out of your door',
-    exitDistanceFeet: { B: 40, A: 95, C: 170 }
+    floorId: '3'
+  },
+
+  /* ---- how far things are ----------------------------------------------
+     Rather than hand-entering a distance for every room, the app estimates
+     it from where the room sits along the corridor. `stairPositions` are in
+     room-widths from the west end. A real deployment would replace this with
+     surveyed per-room distances from the housing office. ------------------ */
+  geometry: {
+    roomSpacingFeet: 32,
+    baseFeet: 12,
+    stairPositions: { west: -0.6, center: 2.5, east: 5.6 }
   },
 
   /* ---- phone numbers --------------------------------------------------- */
@@ -48,6 +57,10 @@ window.DORMLINK = {
     emergency: '911',
     policeName: 'University Police',
     police: '(814) 555-1111',
+    counselingName: 'Counseling crisis line',
+    counseling: '(814) 555-0300',
+    maintenanceName: 'Facilities, non-urgent',
+    maintenance: '(814) 555-0180',
     gradAssistant: { name: 'Priya Raman', note: 'reached through the duty phone' },
     areaCoordinator: { name: 'Dana Whitfield', note: 'weekdays, 9 to 5' }
   },
@@ -113,24 +126,166 @@ window.DORMLINK = {
 
   /* ---- the noise levels residents can report -------------------------- */
   noiseLevels: [
-    { id: 'quiet', label: 'Quiet', tone: 'good' },
-    { id: 'talking', label: 'Some talking', tone: 'warn' },
-    { id: 'loud', label: 'Loud', tone: 'crit' }
+    { id: 'quiet', label: 'Quiet', tone: 'good', score: 0 },
+    { id: 'talking', label: 'Some talking', tone: 'warn', score: 1 },
+    { id: 'loud', label: 'Loud', tone: 'crit', score: 2 }
+  ],
+
+  /* ---- "Get help" triage -----------------------------------------------
+     Each topic ends somewhere specific, with a line about what to say. The
+     point is that nobody has to decide in the moment whether their problem
+     is a 911 problem. ----------------------------------------------------- */
+  helpTopics: [
+    {
+      id: 'fire', label: 'Fire, smoke or the alarm is sounding', tone: 'crit',
+      contact: 'emergency', headline: 'Get out first, then call 911',
+      say: 'Say Hartwick Hall, your floor and room, and what you saw.',
+      steps: [
+        'Leave by the nearest exit stair now',
+        'Call 911 once you are outside',
+        'Then call the duty phone so the RA knows you are out'
+      ],
+      startGuide: true
+    },
+    {
+      id: 'medical', label: 'Someone is hurt or unwell', tone: 'crit',
+      contact: 'emergency', headline: 'Call 911 now',
+      say: 'Say Hartwick Hall, the room number, what happened, and whether they are breathing.',
+      steps: [
+        'Stay with them',
+        'Send someone to the lobby to meet the ambulance',
+        'Call the duty phone after 911, not before'
+      ]
+    },
+    {
+      id: 'crisis', label: 'Someone is in a mental health crisis', tone: 'crit',
+      contact: 'counseling', headline: 'Call the crisis line, and 911 if they are in danger',
+      say: 'You do not need the right words. Say where you are and what you are worried about.',
+      steps: [
+        'Do not leave them alone',
+        'Call 911 instead if they are in immediate danger',
+        'Tell the RA afterwards so they can follow up'
+      ]
+    },
+    {
+      id: 'threat', label: 'Someone is threatening or will not leave', tone: 'crit',
+      contact: 'police', headline: 'Call University Police',
+      say: 'Say Hartwick Hall, the floor, and what the person is doing.',
+      steps: [
+        'Get somewhere with a door that locks',
+        'Call 911 instead if anyone is being hurt',
+        'Do not try to remove them yourself'
+      ]
+    },
+    {
+      id: 'lockout', label: 'I am locked out of my room', tone: 'accent',
+      contact: 'duty', headline: 'Call the duty phone',
+      say: 'Say your name, your room number and that you are locked out.',
+      steps: [
+        'The RA on duty brings the loan key',
+        'Have your ID card ready',
+        'Repeat lockouts can carry a fee, so ask'
+      ]
+    },
+    {
+      id: 'noise', label: 'It is too loud to sleep or study', tone: 'accent',
+      contact: 'duty', headline: 'Report it first, then call if it does not stop',
+      say: 'Say the floor and roughly where the noise is coming from.',
+      steps: [
+        'A report is anonymous and takes one tap',
+        'During quiet hours the RA will come and knock',
+        'You never have to confront anyone yourself'
+      ],
+      startReport: true
+    },
+    {
+      id: 'maintenance', label: 'Something is broken, leaking or smells', tone: 'accent',
+      contact: 'duty', headline: 'Water, gas or electrical: call the duty phone now',
+      say: 'Say the room number and what you can see or smell.',
+      steps: [
+        'Anything leaking or electrical is urgent, call rather than wait',
+        'A dripping tap or a dead bulb can go to Facilities in the morning',
+        'Gas smell: leave the area first, then call 911'
+      ]
+    },
+    {
+      id: 'other', label: 'Something else', tone: 'accent',
+      contact: 'duty', headline: 'Call the duty phone',
+      say: 'Whatever it is, the RA on duty would rather you called.',
+      steps: [
+        'There is no wrong reason to call the duty phone',
+        'If nobody picks up, call again, it rings through to a backup'
+      ]
+    }
+  ],
+
+  /* ---- the evacuation guide -------------------------------------------
+     {stair} {directions} {exitsTo} {muster} {musterNote} are filled in from
+     the resident's own room. ---------------------------------------------- */
+  evacuation: {
+    steps: [
+      {
+        id: 'ready', title: 'Shoes, keys, phone',
+        detail: 'Do not stop to pack anything else. Take your keys so you can get back in afterwards.'
+      },
+      {
+        id: 'door', title: 'Feel the door before you open it',
+        detail: 'If the door or the handle is hot, leave it shut. Use the other stair, or stay in your room and call 911.'
+      },
+      {
+        id: 'close', title: 'Close your door behind you',
+        detail: 'A closed door slows the fire down for everyone else on the floor. Do not lock yourself out of the corridor.'
+      },
+      {
+        id: 'stair', title: 'Go to {stair}',
+        detail: '{directions}. Never the elevator, even if it looks fine.',
+        showPlan: true
+      },
+      {
+        id: 'down', title: 'Down the stairs and outside',
+        detail: 'Keep to one side so firefighters can come up past you. {stair} comes out at the {exitsTo}.'
+      },
+      {
+        id: 'muster', title: 'Walk to {muster}',
+        detail: '{musterNote} Do not go back for anything.',
+        final: true
+      }
+    ]
+  },
+
+  /* ---- what the home screen explains to a first-time user ------------- */
+  tour: [
+    {
+      title: 'It tells you if the RA is actually here',
+      body: 'Not just who is on duty, but whether they are at the desk, somewhere in the building, or out, and how long ago that was true.'
+    },
+    {
+      title: 'It knows which exit is yours',
+      body: 'Tell it your room and it works out your nearest stair and how far it is, then walks you out step by step if the alarm goes.'
+    },
+    {
+      title: 'The study spaces are reported by residents',
+      body: 'Whoever is sitting there says how loud it is and how many seats are free. Reports expire after 45 minutes.'
+    },
+    {
+      title: 'One number reaches whoever is on duty',
+      body: 'If you are not sure whether something is a 911 problem, Get help will work it out with you.'
+    }
   ],
 
   /* ---- RA events ------------------------------------------------------- */
   events: [
-    { id: 'e1', dayOffset: 0, time: '2:00 PM', title: 'Thanksgiving leftovers potluck', where: 'Main lounge, first floor', hostId: 'mo', scope: 'Hall-wide' },
-    { id: 'e2', dayOffset: 0, time: '9:30 PM', title: 'Finals fuel: late-night pancakes', where: '3 East kitchen', hostId: 'ja', scope: '3 East', note: 'Ends before quiet hours' },
-    { id: 'e3', dayOffset: 2, time: '7:00 PM', title: 'Quiet study hall, early start', where: '4th floor lounge', hostId: 'ta', scope: 'Floor 4' },
-    { id: 'e4', dayOffset: 4, time: '6:30 PM', title: 'Care-package assembly', where: 'Basement group room', hostId: 'rs', scope: 'Wellness' },
-    { id: 'e5', dayOffset: 7, time: '8:00 PM', title: 'Floor meeting: spring room selection', where: '3 East lounge', hostId: 'ja', scope: '3 East' },
-    { id: 'e6', dayOffset: 10, time: '7:30 PM', title: 'De-stress night: therapy dogs', where: 'Main lobby', hostId: 'mo', scope: 'Hall-wide' },
-    { id: 'e7', dayOffset: -3, time: '6:00 PM', title: 'Hall dinner swap', where: 'Main lounge', hostId: 'rs', scope: 'Hall-wide' },
-    { id: 'e8', dayOffset: -7, time: '9:00 PM', title: 'Midterm snack run', where: '3 East kitchen', hostId: 'ja', scope: '3 East' },
-    { id: 'e9', dayOffset: -16, time: '2:10 PM', title: 'Fire drill (scheduled)', where: 'Whole building', hostId: 'dw', scope: 'Required' },
-    { id: 'e10', dayOffset: -20, time: '7:00 PM', title: 'Budgeting workshop', where: 'Main lounge', hostId: 'ta', scope: 'Hall-wide' },
-    { id: 'e11', dayOffset: -24, time: '8:30 PM', title: 'Movie night', where: 'Main lounge', hostId: 'mo', scope: 'Hall-wide' }
+    { id: 'e1', dayOffset: 0, time: '2:00 PM', title: 'Thanksgiving leftovers potluck', where: 'Main lounge, first floor', hostId: 'mo', scope: 'Hall-wide', going: 14 },
+    { id: 'e2', dayOffset: 0, time: '9:30 PM', title: 'Finals fuel: late-night pancakes', where: '3 East kitchen', hostId: 'ja', scope: '3 East', note: 'Ends before quiet hours', going: 9 },
+    { id: 'e3', dayOffset: 2, time: '7:00 PM', title: 'Quiet study hall, early start', where: '4th floor lounge', hostId: 'ta', scope: 'Floor 4', going: 6 },
+    { id: 'e4', dayOffset: 4, time: '6:30 PM', title: 'Care-package assembly', where: 'Basement group room', hostId: 'rs', scope: 'Wellness', going: 11 },
+    { id: 'e5', dayOffset: 7, time: '8:00 PM', title: 'Floor meeting: spring room selection', where: '3 East lounge', hostId: 'ja', scope: '3 East', going: 3 },
+    { id: 'e6', dayOffset: 10, time: '7:30 PM', title: 'De-stress night: therapy dogs', where: 'Main lobby', hostId: 'mo', scope: 'Hall-wide', going: 22 },
+    { id: 'e7', dayOffset: -3, time: '6:00 PM', title: 'Hall dinner swap', where: 'Main lounge', hostId: 'rs', scope: 'Hall-wide', going: 17 },
+    { id: 'e8', dayOffset: -7, time: '9:00 PM', title: 'Midterm snack run', where: '3 East kitchen', hostId: 'ja', scope: '3 East', going: 12 },
+    { id: 'e9', dayOffset: -16, time: '2:10 PM', title: 'Fire drill (scheduled)', where: 'Whole building', hostId: 'dw', scope: 'Required', going: 0 },
+    { id: 'e10', dayOffset: -20, time: '7:00 PM', title: 'Budgeting workshop', where: 'Main lounge', hostId: 'ta', scope: 'Hall-wide', going: 8 },
+    { id: 'e11', dayOffset: -24, time: '8:30 PM', title: 'Movie night', where: 'Main lounge', hostId: 'mo', scope: 'Hall-wide', going: 26 }
   ],
 
   /* ---- alert templates -------------------------------------------------
@@ -138,44 +293,28 @@ window.DORMLINK = {
      muster lines can never be left out of an alert. ----------------------- */
   alertTemplates: [
     {
-      id: 'fire',
-      label: 'Fire alarm',
-      headline: 'Fire alarm - evacuate now',
-      severity: 'critical',
-      evacuate: true,
+      id: 'fire', label: 'Fire alarm', headline: 'Fire alarm - evacuate now',
+      severity: 'critical', evacuate: true,
       instruction: 'Leave by the nearest exit stair. Do not use the elevators.'
     },
     {
-      id: 'drill',
-      label: 'Fire drill (scheduled)',
-      headline: 'Fire drill in progress',
-      severity: 'drill',
-      evacuate: true,
+      id: 'drill', label: 'Fire drill (scheduled)', headline: 'Fire drill in progress',
+      severity: 'drill', evacuate: true,
       instruction: 'Leave by the nearest exit stair. Attendance is taken at the muster point.'
     },
     {
-      id: 'shelter',
-      label: 'Shelter in place',
-      headline: 'Shelter in place',
-      severity: 'critical',
-      evacuate: false,
+      id: 'shelter', label: 'Shelter in place', headline: 'Shelter in place',
+      severity: 'critical', evacuate: false,
       instruction: 'Go inside, lock your door, stay away from windows and wait for the all-clear.'
     },
     {
-      id: 'utility',
-      label: 'Utility outage',
-      headline: 'Utility outage',
-      severity: 'notice',
-      evacuate: false,
+      id: 'utility', label: 'Utility outage', headline: 'Utility outage',
+      severity: 'notice', evacuate: false,
       instruction: 'Stay where you are. Report anything unsafe to the duty phone.'
     },
     {
-      id: 'other',
-      label: 'Other notice',
-      headline: 'Notice from residence life',
-      severity: 'notice',
-      evacuate: false,
-      instruction: ''
+      id: 'other', label: 'Other notice', headline: 'Notice from residence life',
+      severity: 'notice', evacuate: false, instruction: ''
     }
   ],
 

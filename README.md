@@ -16,16 +16,30 @@ waiting on a review queue.
 
 ---
 
+## It is built around tasks, not pages
+
+Tabs hold reference material. Anything you actually *do* runs as a flow in a
+sheet over the top, with its own steps and an end state.
+
+| Flow | What happens |
+|---|---|
+| **Set up** | Opens on first run. Pick your room from a floor plan grid, say whether you are staff. Every exit, distance and direction in the app is then computed from that room. |
+| **Get help** | You do not have to decide whether something is a 911 problem. Pick the closest of eight situations and it routes you to 911, University Police, the crisis line or the duty phone, with a big call button and a line telling you what to say. |
+| **Walk me out** | Six steps from your door to the muster point, with a progress bar, the floor plan drawn at the stairwell step, and a check-in at the end. Works as a practice run when no alarm is sounding. |
+| **Report a space** | Three noise buttons and a seat slider, then a confirmation showing the card you just changed. |
+| **Find a seat** | Ranks the open spaces and names one, with the reason. Quiet dominates; a space reported full is pushed down however quiet it is. |
+| **Duty controls** | RA-only. Set your status, post a templated alert, add updates, post the all-clear. |
+
 ## Screens
 
 | Screen | What it answers |
 |---|---|
-| **Now** | Can I get help right now? RA status with where they are and how fresh that is, the duty phone, alert state, study spaces at a glance. |
-| **Alerts** | What is happening, and what do I do? With no alert it shows your standing exit route and muster point. With one active it takes over the screen. |
+| **Home** | What do you need? A hero that states the single most important thing right now, then six large targets that launch the flows above. First-time users get a four-point explainer. |
+| **Alerts** | What is happening, and what do I do? With no alert it shows your standing exit route, the muster point, and a button to practise the walk-out. With one active it takes over. |
 | **On call** | Who is on tonight and the next five nights, plus the one duty phone number that always reaches them. |
-| **Exits** | A floor plan per floor with your room marked, the exit stairs, the area of refuge, and distances from your door. |
-| **Study** | Resident-reported noise and seats, with one-tap reporting. Reports expire after 45 minutes. |
-| **Events** | A month grid of RA events, with the hosting RA named. |
+| **Exits** | A floor plan you can touch. Tap any stairwell and it draws the corridor route from your room and gives the distance; tap any room to see its nearest exit or make it yours. |
+| **Study** | Resident-reported noise and seats. Reports expire after 45 minutes. |
+| **Events** | A month grid with event dots, RSVPs with live counts, and month navigation. |
 
 ## Three decisions worth knowing about
 
@@ -40,6 +54,13 @@ how people end up in the wrong stairwell.
 
 **Reports expire.** A noise report from an hour ago is misinformation. Each one dies after
 45 minutes and the age and report count are always on screen, so you can judge it yourself.
+
+**Distances are computed, not typed.** Rather than hand-entering a figure for every room,
+the app works out where a room sits along the corridor and derives its distance to each
+stairwell from the plan geometry in `data.js`. That is what makes "which room is yours?"
+worth asking: room 317B gets Stair B at 30 ft, room 319 gets Stair C at 65 ft, and the
+floor plan draws the difference. A real deployment should replace the estimate with
+surveyed distances from the housing office.
 
 ## Two roles, one app
 
@@ -127,13 +148,15 @@ becomes a read-only display. Worth asking before building further.
 The prototype stops short of being multi-user. In rough order:
 
 1. **A backend.** State is in `localStorage`, so two phones cannot see each other's
-   reports. This is the big one. Any small hosted database works.
+   reports. This is the big one. Any small hosted database works, and it is what turns
+   the muster-point check-in from a personal note into the roster an RA actually needs
+   during a sweep.
 2. **Accounts and roles.** Residents see their own room's exit route; RA mode comes from a
    staff login.
 3. **Push notifications.** Installed web apps support push on Android and on iOS 16.4+.
    An alert should reach a sleeping phone.
-4. **Per-room exit data.** Right now one room's distances are hardcoded. A real deployment
-   stores the nearest stair and distance for every room.
+4. **Surveyed exit distances.** The app estimates them from corridor geometry. Real
+   numbers, checked against the posted plan, should replace the estimate.
 5. **Report trust.** Rate limiting and some weighting, so one person cannot mark every
    space "loud".
 6. **Real floor plans.** The schematic is built from room ranges. Tracing the actual plans

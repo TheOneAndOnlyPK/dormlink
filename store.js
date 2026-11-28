@@ -1,8 +1,9 @@
 /* ============================================================================
    DormLink — state
    ----------------------------------------------------------------------------
-   Everything that changes while the app is open: the RA's status, the active
-   alert, and resident noise reports.
+   Everything that changes while the app is open: who you are, the RA's status,
+   the active alert, resident noise reports, event RSVPs, and whether you have
+   checked in at the muster point.
 
    This prototype keeps it in localStorage, which means it lives in ONE
    browser. Two phones do not see each other's reports. That is the main thing
@@ -16,8 +17,8 @@
 window.DormLinkStore = (function () {
   'use strict';
 
-  var KEY = 'dormlink.state.v1';
-  var VERSION = 1;
+  var KEY = 'dormlink.state.v2';
+  var VERSION = 2;
   var REPORT_TTL_MIN = 45;
 
   var cache = null;
@@ -26,7 +27,7 @@ window.DormLinkStore = (function () {
   function cfg() { return window.DORMLINK || {}; }
   function minutesAgo(n) { return Date.now() - (n || 0) * 60000; }
 
-  function freshState() {
+  function freshState(keepProfile) {
     var demo = cfg().demo || {};
     var status = demo.status || {};
     var reports = (demo.reports || []).map(function (r, i) {
@@ -39,9 +40,17 @@ window.DormLinkStore = (function () {
       };
     });
 
+    var fallback = cfg().resident || {};
+
     return {
       v: VERSION,
+      profile: keepProfile || {
+        room: fallback.room || '',
+        floorId: fallback.floorId || '',
+        onboarded: false
+      },
       raMode: false,
+      tourSeen: false,
       status: {
         state: status.state || 'out_of_building',
         note: status.note || '',
@@ -49,6 +58,8 @@ window.DormLinkStore = (function () {
       },
       alert: null,
       lastAllClear: null,
+      checkIn: null,
+      rsvps: {},
       reports: reports,
       seededAt: Date.now()
     };
@@ -82,11 +93,25 @@ window.DormLinkStore = (function () {
     return cache;
   }
 
+  /* ---- who you are ----------------------------------------------------- */
+
+  function setProfile(patch) {
+    var s = get();
+    var p = s.profile || {};
+    for (var k in patch) if (Object.prototype.hasOwnProperty.call(patch, k)) p[k] = patch[k];
+    s.profile = p;
+    return persist(s);
+  }
+
   /* ---- RA status ------------------------------------------------------- */
 
   function setStatus(stateId, note) {
     var s = get();
-    s.status = { state: stateId, note: note || '', at: Date.now() };
+    s.status = {
+      state: stateId,
+      note: note === undefined ? s.status.note : (note || ''),
+      at: Date.now()
+    };
     return persist(s);
   }
 
@@ -113,6 +138,7 @@ window.DormLinkStore = (function () {
       at: Date.now(),
       updates: [{ at: Date.now(), text: 'Alert posted.', by: input.postedBy || '' }]
     };
+    s.checkIn = null;
     return persist(s);
   }
 
@@ -134,6 +160,21 @@ window.DormLinkStore = (function () {
       by: by || ''
     };
     s.alert = null;
+    s.checkIn = null;
+    return persist(s);
+  }
+
+  /* ---- muster point check-in ------------------------------------------- */
+
+  function checkIn() {
+    var s = get();
+    s.checkIn = { at: Date.now(), room: (s.profile || {}).room || '' };
+    return persist(s);
+  }
+
+  function clearCheckIn() {
+    var s = get();
+    s.checkIn = null;
     return persist(s);
   }
 
@@ -170,6 +211,20 @@ window.DormLinkStore = (function () {
     return persist(s);
   }
 
+  /* ---- events ---------------------------------------------------------- */
+
+  function toggleRsvp(eventId) {
+    var s = get();
+    s.rsvps = s.rsvps || {};
+    if (s.rsvps[eventId]) delete s.rsvps[eventId];
+    else s.rsvps[eventId] = Date.now();
+    return persist(s);
+  }
+
+  function isGoing(eventId) {
+    return !!(get().rsvps || {})[eventId];
+  }
+
   /* ---- misc ------------------------------------------------------------ */
 
   function setRaMode(on) {
@@ -178,23 +233,36 @@ window.DormLinkStore = (function () {
     return persist(s);
   }
 
-  function reset() {
+  function setTourSeen(seen) {
+    var s = get();
+    s.tourSeen = !!seen;
+    return persist(s);
+  }
+
+  function reset(keepProfile) {
+    var profile = keepProfile ? get().profile : null;
     cache = null;
     try { window.localStorage.removeItem(KEY); } catch (e) { storageWorks = false; }
-    return get();
+    return persist(freshState(profile));
   }
 
   return {
     get: get,
+    setProfile: setProfile,
     setStatus: setStatus,
     postAlert: postAlert,
     addUpdate: addUpdate,
     clearAlert: clearAlert,
+    checkIn: checkIn,
+    clearCheckIn: clearCheckIn,
     liveReports: liveReports,
     reportsFor: reportsFor,
     latestFor: latestFor,
     addReport: addReport,
+    toggleRsvp: toggleRsvp,
+    isGoing: isGoing,
     setRaMode: setRaMode,
+    setTourSeen: setTourSeen,
     reset: reset,
     reportTtlMinutes: REPORT_TTL_MIN,
     storageWorks: function () { return storageWorks; }
