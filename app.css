@@ -1276,3 +1276,236 @@ button.plan__cell, button.plan__stair { appearance: none; -webkit-appearance: no
 }
 .checkedin b { display: block; font-family: var(--font-display); font-size: 18px; }
 .checkedin span { display: block; font-size: 12px; margin-top: 4px; }
+
+/* ==========================================================================
+   Components added for the computer layout and for booking a room
+   ========================================================================== */
+
+/* ---------- two columns on a wide screen ---------- */
+
+.split { display: flex; flex-direction: column; gap: 14px; }
+.split__col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* A grid that reflows by card width rather than by breakpoint, so it suits
+   both the phone and a wide window without a second rule. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr));
+  gap: 9px;
+  align-items: start;
+}
+
+/* ---------- small structured lists ---------- */
+
+/* Label above value rather than beside it: these sit in cards that get
+   narrow in a two-column grid, and a side-by-side row wraps badly there. */
+.facts { margin: 11px 0 0; display: flex; flex-direction: column; gap: 9px; }
+.facts > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.facts dt {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.facts dd { margin: 0; min-width: 0; font-size: 12.5px; }
+
+.numsteps { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.numsteps li { font-size: 12px; line-height: 1.45; }
+.numsteps li::marker { font-family: var(--font-mono); font-weight: 500; color: var(--accent); }
+
+.rulelist { margin: 7px 0 0; padding-left: 17px; display: flex; flex-direction: column; gap: 5px; }
+.rulelist li { font-size: 12px; line-height: 1.4; color: var(--fg-2); }
+
+.keylist { margin: 13px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.keylist li { display: flex; align-items: center; gap: 12px; }
+.keylist span { font-size: 12px; }
+kbd {
+  flex: none;
+  min-width: 62px;
+  text-align: center;
+  padding: 4px 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  color: var(--fg);
+}
+
+/* ---------- copy a value out of the page ---------- */
+
+.copyrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.copyrow__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.copyrow__value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+
+/* ---------- a published Outlook calendar, if one is configured ---------- */
+
+.embedframe { height: 420px; border-top: 1px solid var(--line); }
+.embedframe iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--surface-2); }
+
+/* ---------- the resident half of the app, and form errors ---------- */
+
+.card--open { border-left: 3px solid var(--good); }
+.field__err { margin: 7px 0 0; font-size: 12px; font-weight: 500; color: var(--crit); }
+.option--good .option__mark { background: var(--good); }
+
+/* ==========================================================================
+   The computer layout. Below 900px nothing above changes: the tab bar stays
+   along the bottom edge where a thumb reaches it. At 900px and up the same
+   nav becomes a rail down the left, the content gets a second column, and
+   the sheets stop being sheets and become dialogs in the middle.
+   ========================================================================== */
+
+@media (min-width: 900px) {
+
+  .shell {
+    max-width: 1200px;
+    display: grid;
+    grid-template-columns: 228px minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "nav bar"
+      "nav banner"
+      "nav view";
+    column-gap: 0;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+
+  .appbar { grid-area: bar; padding-top: 22px; padding-bottom: 17px; }
+  .appbar__title { font-size: 23px; }
+  .bannerslot { grid-area: banner; padding: 0 24px; }
+  .bannerslot:not(:empty) { padding-top: 14px; }
+  .view { grid-area: view; padding: 22px 24px 60px; gap: 18px; }
+
+  /* The tab bar, unpinned from the bottom and stood up on its side. */
+  .tabbar {
+    grid-area: nav;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    max-width: none;
+    margin: 0;
+    flex-direction: column;
+    gap: 2px;
+    border-top: 0;
+    border-right: 1px solid var(--line);
+    background: var(--surface-2);
+    padding: 18px 12px 18px;
+  }
+
+  .rail__brand {
+    display: block;
+    margin: 4px 10px 16px;
+    font-family: var(--font-display);
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -.015em;
+    color: var(--fg);
+  }
+
+  .rail__foot {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tab {
+    flex: none;
+    min-height: 42px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 11px;
+    padding: 0 11px;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .tab span { font-size: 13px; font-weight: 500; }
+  .tab:hover { background: var(--surface-3); }
+  .tab[aria-current="page"] {
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+  }
+  .tab[aria-current="page"] span { font-weight: 600; }
+  .tab--quiet { color: var(--fg-3); }
+
+  /* The gear in the header is redundant once the rail has one. */
+  #settings-link { display: none; }
+
+  /* ---------- content gets its second column ---------- */
+
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .intents { grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); }
+  .intent { padding: 15px 16px; }
+  .intent__label { font-size: 15px; }
+
+  .hero { padding: 22px 24px; }
+  .hero__title { font-size: 26px; }
+  .hero__sub { font-size: 13px; }
+  .hero__actions .btn { flex: 0 0 auto; }
+
+  .cal__cell { font-size: 14px; }
+  .plan__cell { min-height: 46px; }
+
+  /* ---------- sheets become centred dialogs ---------- */
+
+  .sheet { align-items: center; padding: 28px; }
+  .sheet__panel {
+    width: 100%;
+    max-width: 580px;
+    max-height: min(84vh, 760px);
+    border-radius: var(--radius-lg);
+    animation: dialogin .16s ease-out;
+  }
+  .sheet__body { padding-bottom: 22px; }
+
+  @keyframes dialogin {
+    from { opacity: 0; transform: translateY(8px) scale(.99); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .roomgrid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .statusgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .toast { bottom: 26px; }
+}
+
+/* A really wide window gets a third column of intent tiles rather than six
+   stretched ones. */
+@media (min-width: 1280px) {
+  .intents { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Nothing in the rail should be visible while the tab bar is a bottom bar. */
+@media (max-width: 899px) {
+  .rail__brand, .rail__foot { display: none; }
+}

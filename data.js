@@ -114,14 +114,108 @@ window.DORMLINK = {
     { id: 'unavailable', label: 'On a call - please hold', raLabel: 'On a call - hold', tone: 'warn' }
   ],
 
-  /* ---- study spaces ---------------------------------------------------- */
+  /* ---- who may post notices and events ---------------------------------
+     Residents read alerts and events and may RSVP. Only RA staff can post,
+     update or cancel them, and RA mode is behind this passcode.
+
+     THIS IS A DEMO GATE, NOT SECURITY. The passcode sits in a file the
+     browser downloads, so anyone determined can read it. It exists so that a
+     resident cannot flip the switch by accident, and so the prototype shows
+     the shape of the real thing: in a deployment, replace it with your
+     university single sign-on and check the staff role on a server. --------- */
+  staffAccess: {
+    passcode: '4120',
+    hint: 'Ask your area coordinator',
+    roleNote: 'Set by your staff login in a real deployment'
+  },
+
+  /* ---- reserving a room through Outlook --------------------------------
+     Some spaces are only bookable by putting the room in an Outlook event.
+     This app cannot see your university calendar: a page served from GitHub
+     Pages has no way to read an Exchange mailbox, and it should not hold
+     anyone's credentials. What it CAN do is prepare the event correctly and
+     hand it to Outlook, which is where the booking actually happens.
+
+     Two handoffs, both free of any login on this side:
+       1. `composeUrl` opens Outlook on the web with the subject, times and
+          room already filled in. Check it against your tenant: most are
+          outlook.office.com, some are outlook.office365.com, and a personal
+          account is outlook.live.com.
+       2. A generated .ics invite, for Outlook desktop and Apple Calendar.
+
+     `mailbox` is what makes a booking real. In Exchange a room is a resource
+     mailbox: inviting it is what gets you the room, and the Location text
+     alone reserves nothing. Get the real addresses from your IT service desk.
+
+     `availabilityEmbedUrl` is optional and empty by default. Outlook can
+     publish a calendar and give you an HTML URL; paste one here and the Book
+     tab shows it in a frame so residents can see what is already taken.
+     Without it the app is honest that it cannot show availability. ---------- */
+  booking: {
+    enabled: true,
+    composeUrl: 'https://outlook.office.com/calendar/deeplink/compose',
+    defaultMinutes: 60,
+    lengthOptions: [30, 60, 90, 120],
+    availabilityEmbedUrl: '',
+    availabilityNote: 'No published room calendar is connected yet, so this app cannot tell you whether a slot is already taken. Outlook will say when you send the invite.',
+    accountNote: 'Sign in with your university account, not a personal one. A room will not accept an invite from outside the university.',
+    steps: [
+      'Open the event in Outlook from the button below. The subject, time and room are already filled in.',
+      'Check that the room is listed under Invite attendees, or use Room Finder and pick it from the list.',
+      'Send the invite. You are not booked until you send it.',
+      'Wait for the reply. The room mailbox accepts or declines within about a minute, and a decline usually means someone else has it.'
+    ]
+  },
+
+  /* ---- study spaces ----------------------------------------------------
+     `booking` turns a space into a reservable room. Leave it off and the
+     space is first-come, first-served. ------------------------------------ */
   studySpaces: [
     { id: 'quiet4', name: '4th floor quiet lounge', where: 'Floor 4, north end', seats: 14, quietHours: true },
-    { id: 'study3e', name: '3 East study room', where: 'Floor 3, beside Stair B', seats: 6 },
-    { id: 'group', name: 'Basement group room', where: 'Basement, has whiteboards', seats: 8 },
+    {
+      id: 'study3e', name: '3 East study room', where: 'Floor 3, beside Stair B', seats: 6,
+      booking: {
+        location: 'Hartwick Hall 3 East Study Room',
+        mailbox: 'hart-3east-study@example.edu',
+        maxMinutes: 120,
+        hours: '8:00 AM to 11:00 PM',
+        rules: [
+          'Two hours at a time, and you can only hold one booking a day',
+          'The room unlocks with your ID card five minutes before the start',
+          'A booking lapses if nobody arrives within fifteen minutes'
+        ]
+      }
+    },
+    {
+      id: 'group', name: 'Basement group room', where: 'Basement, has whiteboards', seats: 8,
+      booking: {
+        location: 'Hartwick Hall Basement Group Room',
+        mailbox: 'hart-basement-group@example.edu',
+        maxMinutes: 180,
+        hours: '7:00 AM to midnight',
+        rules: [
+          'Three hours at a time',
+          'Groups of three or more take priority, so say how many of you there are',
+          'Wipe the boards before you leave'
+        ]
+      }
+    },
     { id: 'mainlounge', name: 'Main lounge', where: 'First floor', seats: 20 },
     { id: 'laundry', name: 'Laundry mezzanine nook', where: 'Between floors 1 and 2', seats: 4 },
-    { id: 'cafe', name: 'Hartwick Cafe tables', where: 'First floor', seats: 24, closed: true, opensAt: '7:00 AM' }
+    {
+      id: 'cafe', name: 'Hartwick Cafe tables', where: 'First floor', seats: 24, closed: true, opensAt: '7:00 AM',
+      booking: {
+        location: 'Hartwick Hall Cafe Back Tables',
+        mailbox: 'hart-cafe-tables@example.edu',
+        maxMinutes: 90,
+        hours: '7:00 AM to 4:00 PM',
+        rules: [
+          'Only the four back tables are bookable',
+          'Ninety minutes at a time',
+          'The cafe is closed outside those hours and a booking will be declined'
+        ]
+      }
+    }
   ],
 
   /* ---- the noise levels residents can report -------------------------- */

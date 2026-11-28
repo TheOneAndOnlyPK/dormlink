@@ -2,8 +2,16 @@
    DormLink — state
    ----------------------------------------------------------------------------
    Everything that changes while the app is open: who you are, the RA's status,
-   the active alert, resident noise reports, event RSVPs, and whether you have
-   checked in at the muster point.
+   the active alert, resident noise reports, event RSVPs, the RA's own event
+   changes, the room bookings you have prepared, and whether you have checked
+   in at the muster point.
+
+   Two kinds of writing live here, and the difference is deliberate.
+   ANY RESIDENT may add a noise or seat report and may RSVP: those are the
+   crowd-sourced parts and they are worth nothing if people cannot contribute.
+   ONLY RA STAFF may post an alert, change the duty status, or add and cancel
+   events, so `raMode` is gated behind the staff passcode in data.js and
+   cannot be set any other way.
 
    This prototype keeps it in localStorage, which means it lives in ONE
    browser. Two phones do not see each other's reports. That is the main thing
@@ -17,8 +25,8 @@
 window.DormLinkStore = (function () {
   'use strict';
 
-  var KEY = 'dormlink.state.v2';
-  var VERSION = 2;
+  var KEY = 'dormlink.state.v3';
+  var VERSION = 3;
   var REPORT_TTL_MIN = 45;
 
   var cache = null;
@@ -51,6 +59,8 @@ window.DormLinkStore = (function () {
       },
       raMode: false,
       tourSeen: false,
+      events: { added: [], cancelled: [] },
+      bookings: [],
       status: {
         state: status.state || 'out_of_building',
         note: status.note || '',
@@ -211,7 +221,9 @@ window.DormLinkStore = (function () {
     return persist(s);
   }
 
-  /* ---- events ---------------------------------------------------------- */
+  /* ---- events ----------------------------------------------------------
+     RSVP is open to every resident. Adding and cancelling are RA-only, and
+     each of those functions refuses unless RA mode is on. ----------------- */
 
   function toggleRsvp(eventId) {
     var s = get();
@@ -225,13 +237,132 @@ window.DormLinkStore = (function () {
     return !!(get().rsvps || {})[eventId];
   }
 
-  /* ---- misc ------------------------------------------------------------ */
-
-  function setRaMode(on) {
+  function eventStore() {
     var s = get();
-    s.raMode = !!on;
+    if (!s.events) s.events = { added: [], cancelled: [] };
+    if (!s.events.added) s.events.added = [];
+    if (!s.events.cancelled) s.events.cancelled = [];
+    return s.events;
+  }
+
+  function addedEvents() { return eventStore().added.slice(); }
+
+  function isCancelled(eventId) {
+    return eventStore().cancelled.indexOf(eventId) !== -1;
+  }
+
+  /* RA only. Returns the new event, or null if the caller is not staff. */
+  function addEvent(input) {
+    var s = get();
+    if (!s.raMode) return null;
+    var ev = {
+      id: 'ra' + Date.now(),
+      date: input.date,
+      time: input.time,
+      title: input.title,
+      where: input.where || '',
+      hostId: input.hostId || '',
+      scope: input.scope || 'Hall-wide',
+      note: input.note || '',
+      going: 0,
+      postedBy: input.postedBy || '',
+      postedAt: Date.now()
+    };
+    eventStore().added.push(ev);
+    persist(s);
+    return ev;
+  }
+
+  /* RA only. Cancelling hides a seeded event; added events are removed. */
+  function cancelEvent(eventId) {
+    var s = get();
+    if (!s.raMode) return false;
+    var store = eventStore();
+    var before = store.added.length;
+    store.added = store.added.filter(function (e) { return e.id !== eventId; });
+    if (store.added.length === before && store.cancelled.indexOf(eventId) === -1) {
+      store.cancelled.push(eventId);
+    }
+    if (s.rsvps) delete s.rsvps[eventId];
+    persist(s);
+    return true;
+  }
+
+  function restoreEvent(eventId) {
+    var s = get();
+    if (!s.raMode) return false;
+    var store = eventStore();
+    store.cancelled = store.cancelled.filter(function (id) { return id !== eventId; });
+    persist(s);
+    return true;
+  }
+
+  /* ---- room bookings prepared through Outlook --------------------------
+     The app cannot read a university calendar, so it cannot know whether a
+     booking was accepted. It records what you handed to Outlook so it can
+     remind you to check for the reply. ------------------------------------ */
+
+  function bookings() {
+    var s = get();
+    if (!s.bookings) s.bookings = [];
+    // Anything that started more than twelve hours ago is no longer pending.
+    var cutoff = Date.now() - 12 * 60 * 60000;
+    s.bookings = s.bookings.filter(function (b) { return b.at >= cutoff; });
+    return s.bookings;
+  }
+
+  function addBooking(input) {
+    var s = get();
+    bookings().push({
+      id: 'b' + Date.now(),
+      spaceId: input.spaceId,
+      location: input.location,
+      startISO: input.startISO,
+      minutes: input.minutes,
+      at: Date.now(),
+      confirmed: null
+    });
     return persist(s);
   }
+
+  function setBookingResult(id, confirmed) {
+    var s = get();
+    bookings().forEach(function (b) { if (b.id === id) b.confirmed = confirmed; });
+    return persist(s);
+  }
+
+  function forgetBooking(id) {
+    var s = get();
+    s.bookings = bookings().filter(function (b) { return b.id !== id; });
+    return persist(s);
+  }
+
+  /* ---- staff access -----------------------------------------------------
+     The single door into RA mode. A resident cannot turn it on without the
+     passcode from data.js, and every RA-only write checks `raMode`.
+
+     In a real deployment this is replaced by your university login and the
+     check happens on a server, not here. --------------------------------- */
+
+  function raUnlock(code) {
+    var expected = String(((cfg().staffAccess || {}).passcode) || '');
+    if (!expected || String(code || '').trim() !== expected) return false;
+    var s = get();
+    s.raMode = true;
+    persist(s);
+    return true;
+  }
+
+  function raLock() {
+    var s = get();
+    s.raMode = false;
+    persist(s);
+    return true;
+  }
+
+  function isRa() { return !!get().raMode; }
+
+  /* ---- misc ------------------------------------------------------------ */
 
   function setTourSeen(seen) {
     var s = get();
@@ -261,7 +392,18 @@ window.DormLinkStore = (function () {
     addReport: addReport,
     toggleRsvp: toggleRsvp,
     isGoing: isGoing,
-    setRaMode: setRaMode,
+    addedEvents: addedEvents,
+    isCancelled: isCancelled,
+    addEvent: addEvent,
+    cancelEvent: cancelEvent,
+    restoreEvent: restoreEvent,
+    bookings: bookings,
+    addBooking: addBooking,
+    setBookingResult: setBookingResult,
+    forgetBooking: forgetBooking,
+    raUnlock: raUnlock,
+    raLock: raLock,
+    isRa: isRa,
     setTourSeen: setTourSeen,
     reset: reset,
     reportTtlMinutes: REPORT_TTL_MIN,

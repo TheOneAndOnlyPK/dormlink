@@ -155,8 +155,20 @@
     return null;
   }
 
+  /* Events come from two places: the seeded list in data.js and whatever the
+     RA on duty has added in this browser. Anything the RA has cancelled drops
+     out of both. Residents never write to this list; they only RSVP. */
+  function allEvents() {
+    var seeded = (C().events || []).filter(function (ev) { return !Store.isCancelled(ev.id); });
+    return seeded.concat(Store.addedEvents());
+  }
+
+  function cancelledEvents() {
+    return (C().events || []).filter(function (ev) { return Store.isCancelled(ev.id); });
+  }
+
   function eventById(id) {
-    var list = C().events || [];
+    var list = allEvents();
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
@@ -174,14 +186,14 @@
   }
 
   function eventsOn(date) {
-    return (C().events || [])
+    return allEvents()
       .filter(function (ev) { return sameDay(eventDate(ev), date); })
       .sort(function (a, b) { return minutesOfDay(a.time) - minutesOfDay(b.time); });
   }
 
   function upcomingEvents(n) {
     var now = today();
-    return (C().events || [])
+    return allEvents()
       .filter(function (ev) { return dayNumber(eventDate(ev)) >= dayNumber(now); })
       .sort(function (a, b) {
         var d = dayNumber(eventDate(a)) - dayNumber(eventDate(b));
@@ -203,6 +215,11 @@
      every exit on every screen. ------------------------------------------ */
 
   function profile() { return Store.get().profile || {}; }
+
+  /* The one question every staff-only control asks. RA mode is only ever set
+     by Store.raUnlock with the passcode from data.js, so a resident cannot
+     reach a control behind this check. */
+  function isRa() { return Store.isRa(); }
   function myRoom() { return profile().room || ''; }
 
   function roomInfo(room) {
@@ -270,6 +287,134 @@
   }
 
   /* ---- study space state ----------------------------------------------- */
+
+  /* ---- bookable rooms, and handing a booking to Outlook ------------------
+     This app never talks to Exchange. It builds a correct event and hands it
+     over, because that is all a page with no backend and no credentials can
+     honestly do. Two handoffs: an Outlook-on-the-web compose link, and a
+     downloadable .ics for Outlook desktop and Apple Calendar. ------------- */
+
+  function bookingCfg() { return C().booking || {}; }
+
+  function bookableSpaces() {
+    return (C().studySpaces || []).filter(function (sp) { return !!sp.booking; });
+  }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  /* Outlook reads these as local wall-clock time, which is what we want: the
+     resident picked 7 PM and means 7 PM in the building. */
+  function localStamp(d) {
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+      'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':00';
+  }
+
+  function icsStamp(d) {
+    return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) +
+      'T' + pad2(d.getHours()) + pad2(d.getMinutes()) + '00';
+  }
+
+  function bookingStart(dateStr, hhmm) {
+    var d = parseDate(dateStr) || today();
+    var parts = String(hhmm || '19:00').split(':');
+    var out = new Date(d.getFullYear(), d.getMonth(), d.getDate(),
+      Number(parts[0]) || 0, Number(parts[1]) || 0, 0, 0);
+    return out;
+  }
+
+  function bookingEnd(start, minutes) {
+    return new Date(start.getTime() + (minutes || 60) * 60000);
+  }
+
+  function bookingSubject(space) {
+    return (C().building || {}).name + ' - ' + space.name;
+  }
+
+  function bookingBody(space, start, minutes) {
+    var bk = space.booking || {};
+    var lines = [
+      'Room booking requested through DormLink.',
+      '',
+      'Room: ' + bk.location,
+      'Resident room: ' + (myRoom() || 'not set'),
+      '',
+      'You are not booked until this invite is sent and the room accepts it.'
+    ];
+    return lines.join('\n');
+  }
+
+  /* The compose deeplink. `to` is the room's resource mailbox: in Exchange
+     that invitation is what actually reserves the room. The Location text on
+     its own reserves nothing, which is the part people get wrong. */
+  function outlookComposeUrl(space, start, minutes) {
+    var bk = space.booking || {};
+    var base = bookingCfg().composeUrl || 'https://outlook.office.com/calendar/deeplink/compose';
+    var q = [
+      ['path', '/calendar/action/compose'],
+      ['rru', 'addevent'],
+      ['subject', bookingSubject(space)],
+      ['startdt', localStamp(start)],
+      ['enddt', localStamp(bookingEnd(start, minutes))],
+      ['location', bk.location || space.name],
+      ['body', bookingBody(space, start, minutes)],
+      ['allday', 'false']
+    ];
+    if (bk.mailbox) q.push(['to', bk.mailbox]);
+    return base + '?' + q.map(function (kv) {
+      return encodeURIComponent(kv[0]) + '=' + encodeURIComponent(kv[1]);
+    }).join('&');
+  }
+
+  function icsText(space, start, minutes) {
+    var bk = space.booking || {};
+    var end = bookingEnd(start, minutes);
+    var lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//DormLink//Room booking//EN',
+      'METHOD:REQUEST',
+      'BEGIN:VEVENT',
+      'UID:dormlink-' + Date.now() + '@' + (window.location.hostname || 'dormlink'),
+      'DTSTAMP:' + icsStamp(new Date()),
+      'DTSTART:' + icsStamp(start),
+      'DTEND:' + icsStamp(end),
+      'SUMMARY:' + bookingSubject(space),
+      'LOCATION:' + (bk.location || space.name)
+    ];
+    if (bk.mailbox) {
+      lines.push('ATTENDEE;CUTYPE=ROOM;ROLE=REQ-PARTICIPANT;RSVP=TRUE;CN=' +
+        (bk.location || space.name) + ':mailto:' + bk.mailbox);
+    }
+    lines.push('DESCRIPTION:' + bookingBody(space, start, minutes).replace(/\n/g, '\\n'));
+    lines.push('END:VEVENT', 'END:VCALENDAR');
+    // RFC 5545 wants CRLF, and Outlook desktop is fussy about it.
+    return lines.join('\r\n') + '\r\n';
+  }
+
+  function downloadIcs(space, start, minutes) {
+    var blob = new Blob([icsText(space, start, minutes)], { type: 'text/calendar;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = String(space.id) + '-' + icsStamp(start) + '.ics';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  function fmtTimeRange(start, minutes) {
+    return fmtClock(start.getTime()) + ' to ' + fmtClock(bookingEnd(start, minutes).getTime());
+  }
+
+  function timeSlots(bk) {
+    var out = [];
+    for (var h = 7; h <= 23; h++) {
+      out.push([pad2(h) + ':00', fmtClock(new Date(2000, 0, 1, h, 0).getTime())]);
+      if (h < 23) out.push([pad2(h) + ':30', fmtClock(new Date(2000, 0, 1, h, 30).getTime())]);
+    }
+    return out;
+  }
 
   function spaceState(space) {
     var reports = Store.reportsFor(space.id);
@@ -344,7 +489,9 @@
       chevron: '<path d="M7.5 4.5 13 10l-5.5 5.5"/>',
       back: '<path d="M12.5 4.5 7 10l5.5 5.5"/>',
       pin: '<path d="M10 17.5s5.6-5 5.6-9A5.6 5.6 0 0 0 4.4 8.5c0 4 5.6 9 5.6 9Z"/><circle cx="10" cy="8.3" r="2.1"/>',
-      calendar: '<rect x="3" y="5" width="14" height="12" rx="2"/><path d="M3 9h14M7 3v3M13 3v3"/>'
+      calendar: '<rect x="3" y="5" width="14" height="12" rx="2"/><path d="M3 9h14M7 3v3M13 3v3"/>',
+      lock: '<rect x="4.2" y="8.8" width="11.6" height="8" rx="1.6"/><path d="M7 8.8V6.6a3 3 0 0 1 6 0v2.2"/>',
+      book: '<path d="M12.6 3.4a4 4 0 0 0-3.8 5.2l-5.1 5.1v2.9h2.9v-1.8h1.8v-1.8h1.5l1.1-1.1a4 4 0 1 0 1.6-8.5Z"/><circle cx="13.6" cy="6.6" r="1"/>'
     };
     return open + (paths[name] || '') + '</svg>';
   }
@@ -597,7 +744,12 @@
       quietCount() ? quietCount() + ' quiet right now' : 'See what is open', { action: 'open-sheet', sheet: 'findseat' });
 
     html += intentTile('report', 'accent', 'Report a space',
-      'Two taps, anonymous', { action: 'open-sheet', sheet: 'report' });
+      'Anyone can, anonymous', { action: 'open-sheet', sheet: 'report' });
+
+    if (bookableSpaces().length) {
+      html += intentTile('book', 'accent', 'Book a room',
+        bookableSpaces().length + ' through Outlook', { href: '#rooms' });
+    }
 
     html += intentTile('exit', 'accent', 'My exit',
       stair ? 'Stair ' + stair.letter + ' · ' + feet + ' ft' : 'Set your room', { href: '#exits' });
@@ -607,9 +759,11 @@
 
     html += '</div>';
 
+    var lower = '', aside = '';
+
     /* ---- first-run guidance ---- */
     if (!s.tourSeen) {
-      html += '<section class="tourcard">' +
+      aside += '<section class="tourcard">' +
         '<p class="label">New here? This is what it does</p>' +
         '<ol class="tourlist">' +
           (cfg.tour || []).map(function (t, i) {
@@ -628,8 +782,8 @@
 
     /* ---- tonight, compactly ---- */
     var next = upcomingEvents(1)[0];
-    html += '<section><h2 class="h2">Tonight</h2><div class="card card--flush">';
-    html += '' +
+    lower += '<section><h2 class="h2">Tonight</h2><div class="card card--flush">';
+    lower += '' +
       '<a class="row row--link" href="#oncall">' + avatar(duty) +
         '<span class="grow">' +
           '<span class="row__title">' + esc(duty.name) + ' is on until ' +
@@ -639,7 +793,7 @@
       '</a>';
     if (next) {
       var nd = eventDate(next);
-      html += '' +
+      lower += '' +
         '<a class="row row--link" href="#events">' +
           '<span class="none mono small muted" style="width:42px;text-align:center">' +
             esc(MON_SHORT[nd.getMonth()].toUpperCase()) + '<br>' +
@@ -650,15 +804,29 @@
           '</span>' + icon('chevron', 16) +
         '</a>';
     }
-    html += '</div></section>';
+    lower += '</div></section>';
 
-    if (s.raMode) {
-      html += '' +
+    if (isRa()) {
+      lower += '' +
         '<button class="btn btn--block" type="button" data-action="open-sheet" data-sheet="raconsole" ' +
           'style="min-height:50px">' +
           '<span class="ratag">RA</span> Duty controls' +
         '</button>';
     }
+
+    /* The things worth knowing before you need them. */
+    aside += '' +
+      '<section class="card">' +
+        '<p class="label">Worth knowing now</p>' +
+        '<dl class="facts">' +
+          '<div><dt>Muster point</dt><dd>' + esc(b.musterPoint) + '</dd></div>' +
+          '<div><dt>Quiet hours</dt><dd>' + esc(b.quietHours) + '</dd></div>' +
+          '<div><dt>AED</dt><dd>' + esc(b.aed) + '</dd></div>' +
+          '<div><dt>Duty phone</dt><dd class="mono">' + esc(con.dutyPhone) + '</dd></div>' +
+        '</dl>' +
+      '</section>';
+
+    html += split(lower, aside);
 
     return {
       title: b.name,
@@ -666,6 +834,16 @@
         : 'Tap Settings to set your room',
       html: html
     };
+  }
+
+  /* Two columns on a computer, one on a phone. The main column comes first in
+     the markup, so narrow screens get the important half at the top without a
+     second layout to maintain. */
+  function split(main, side) {
+    return '<div class="split">' +
+      '<div class="split__col">' + main + '</div>' +
+      '<div class="split__col">' + side + '</div>' +
+      '</div>';
   }
 
   function intentTile(iconName, tone, label, meta, target) {
@@ -767,21 +945,29 @@
           '</p>' +
         '</section>';
 
-      html += '<button class="btn btn--block bigbtn" type="button" data-action="open-sheet" ' +
+      var aLeft = '', aRight = '';
+      aLeft += '<button class="btn btn--block bigbtn" type="button" data-action="open-sheet" ' +
         'data-sheet="evacuate">Practise the walk-out</button>';
-
-      html += '<h2 class="h2" style="margin-bottom:0">If an alarm sounds</h2>';
-      html += residentRouteCard();
-      html += '' +
+      aLeft += '<h2 class="h2" style="margin-bottom:0">If an alarm sounds</h2>';
+      aLeft += residentRouteCard();
+      aRight += '' +
         '<section class="card">' +
           '<p class="label">Muster point</p>' +
           '<div class="strongtext" style="font-size:14px">' + esc(b.musterPoint) + '</div>' +
           '<p class="small muted" style="margin:4px 0 0">' + esc(b.musterNote || '') + '</p>' +
         '</section>';
-      html += refugeCard();
+      aRight += refugeCard();
+      aRight += '' +
+        '<section class="card card--quiet">' +
+          '<p class="label">Who can post an alert here</p>' +
+          '<p class="small" style="margin:0">Only RA staff, and only from a template, so the exit ' +
+            'route and muster point are always attached. Residents cannot post one, by design: ' +
+            'an alert nobody can trust is worse than none.</p>' +
+        '</section>';
+      html += split(aLeft, aRight);
     }
 
-    if (s.raMode) {
+    if (isRa()) {
       html += '<button class="btn btn--block" type="button" data-action="open-sheet" ' +
         'data-sheet="raconsole" style="min-height:50px"><span class="ratag">RA</span> Duty controls</button>';
     }
@@ -800,9 +986,9 @@
     var t = today();
     var duty = dutyStaffFor(t);
     var st = statusState(s.status.state);
-    var html = '';
+    var html = '', left = '', right = '';
 
-    html += '' +
+    left += '' +
       '<section class="card">' +
         '<div class="spread" style="margin-bottom:11px">' +
           '<p class="label grow" style="margin:0">Tonight</p>' +
@@ -821,15 +1007,15 @@
         '<p class="footnote">' + esc(con.dutyPhoneNote || '') + '.</p>' +
       '</section>';
 
-    html += '<button class="btn btn--block" type="button" data-action="open-sheet" data-sheet="help">' +
+    left += '<button class="btn btn--block" type="button" data-action="open-sheet" data-sheet="help">' +
       icon('help', 18) + 'Not sure if this is a duty-phone problem?</button>';
 
-    html += '<section><h2 class="h2">Next five nights</h2><div class="card card--flush">';
+    right += '<section><h2 class="h2">Next five nights</h2><div class="card card--flush">';
     for (var i = 0; i < 5; i++) {
       var d = addDays(t, i);
       var who = dutyStaffFor(d);
       var isTonight = i === 0;
-      html += '' +
+      right += '' +
         '<div class="row"' + (isTonight ? ' style="background:var(--accent-bg)"' : '') + '>' +
           '<span class="none mono small" style="width:78px' +
             (isTonight ? ';color:var(--accent-ink)' : ';color:var(--fg-2)') + '">' +
@@ -839,23 +1025,25 @@
           '<span class="none small muted">' + esc(who.wing) + '</span>' +
         '</div>';
     }
-    html += '</div>';
+    right += '</div>';
     if (con.gradAssistant) {
-      html += '<p class="footnote">Graduate assistant on duty: ' + esc(con.gradAssistant.name) +
+      right += '<p class="footnote">Graduate assistant on duty: ' + esc(con.gradAssistant.name) +
         ', ' + esc(con.gradAssistant.note) + '.</p>';
     }
-    html += '</section>';
+    right += '</section>';
 
-    if (s.raMode) {
-      html += '<button class="btn btn--block" type="button" data-action="open-sheet" ' +
-        'data-sheet="raconsole" style="min-height:50px"><span class="ratag">RA</span> Duty controls</button>';
-    }
-
-    html += '' +
+    right += '' +
       '<div class="notecard">' + icon('warn', 17) +
         '<span>Life-threatening emergency: call <strong>' + esc(con.emergency) +
         '</strong> first. ' + esc(con.policeName) + ' ' + esc(con.police) + '.</span>' +
       '</div>';
+
+    if (isRa()) {
+      left += '<button class="btn btn--block" type="button" data-action="open-sheet" ' +
+        'data-sheet="raconsole" style="min-height:50px"><span class="ratag">RA</span> Duty controls</button>';
+    }
+
+    html = split(left, right);
 
     return {
       title: 'On call',
@@ -879,16 +1067,16 @@
     if (!ui.exitSel && nearest) ui.exitSel = { kind: 'stair', id: nearest.letter };
 
     var routeStair = ui.exitSel && ui.exitSel.kind === 'stair' ? ui.exitSel.id : null;
-    var html = '';
+    var html = '', left = '', right = '';
 
-    html += '<div class="seg" role="group" aria-label="Choose a floor">' +
+    left += '<div class="seg" role="group" aria-label="Choose a floor">' +
       (cfg.floors || []).map(function (f) {
         return '<button class="seg__btn" type="button" data-action="pick-floor" data-floor="' +
           esc(f.id) + '" aria-pressed="' + (f.id === floor.id ? 'true' : 'false') + '">' +
           esc(f.label) + '</button>';
       }).join('') + '</div>';
 
-    html += '' +
+    left += '' +
       '<section class="card">' +
         '<div class="sectionhead">' +
           '<h2 class="h2">' + esc(floor.name) + (floor.wing ? ' &mdash; ' + esc(floor.wing) : '') + '</h2>' +
@@ -898,8 +1086,10 @@
         planDetail(floor) +
       '</section>';
 
-    html += '<p class="footnote">Tap any stair to draw the route from your room, or tap a room to ' +
-      'make it yours.</p>';
+    left += '<p class="footnote">Click any stair to draw the route from your room, or click a room ' +
+      'to make it yours.</p>';
+
+    left += residentRouteCard();
 
     /* exits list, nearest first when you are on your own floor */
     var onMyFloor = info && info.floorId === floor.id;
@@ -915,7 +1105,7 @@
       });
     }
 
-    html += '<section><h2 class="h2">Exits from ' + esc(floor.wing || floor.name) + '</h2>' +
+    right += '<section><h2 class="h2">Exits from ' + esc(floor.wing || floor.name) + '</h2>' +
       '<div class="card card--flush">';
     stairs.forEach(function (st) {
       var isExit = st.kind === 'exit';
@@ -928,7 +1118,7 @@
       } else if (!isExit) {
         sub = esc(st.refuge || '');
       }
-      html += '' +
+      right += '' +
         '<button class="row" type="button" data-action="plan-stair" data-stair="' + esc(st.letter) + '" ' +
           'style="width:100%;border:0;background:none;text-align:left;cursor:pointer;font:inherit;color:inherit">' +
           '<span class="stairbadge' + (isExit ? ' stairbadge--exit' : '') + '">' + esc(st.letter) + '</span>' +
@@ -939,9 +1129,13 @@
           (feet ? '<span class="none mono small muted">' + feet + ' ft</span>' : '') +
         '</button>';
     });
-    html += '</div></section>';
+    right += '</div></section>';
 
-    html += '' +
+    right += '<button class="btn btn--block" type="button" data-action="open-sheet" ' +
+      'data-sheet="evacuate" style="min-height:48px">' + icon('fire', 18) +
+      'Walk me out, step by step</button>';
+
+    right += '' +
       '<section class="card">' +
         '<div class="stack" style="gap:5px">' +
           '<div class="small muted">AED &mdash; ' + esc(b.aed) + '</div>' +
@@ -950,8 +1144,10 @@
         '</div>' +
       '</section>';
 
-    html += '<p class="footnote">This matches the printed plan posted beside each stairwell, ' +
+    right += '<p class="footnote">This matches the printed plan posted beside each stairwell, ' +
       'revised ' + esc(b.planRevised) + '. If the two ever disagree, follow the printed plan.</p>';
+
+    html = split(left, right);
 
     return {
       title: 'Exits',
@@ -1018,16 +1214,17 @@
       return true;
     });
 
-    var html = '';
+    var live = Store.liveReports().length;
+    var left = '', right = '';
 
-    html += '<div class="cluster">' +
+    left += '<div class="cluster">' +
       '<button class="btn btn--primary grow" type="button" data-action="open-sheet" data-sheet="findseat" ' +
         'style="min-height:50px">' + icon('seat', 18) + 'Find me a seat</button>' +
-      '<button class="btn" type="button" data-action="open-sheet" data-sheet="report" ' +
-        'style="min-height:50px">Report</button>' +
+      '<button class="btn grow" type="button" data-action="open-sheet" data-sheet="report" ' +
+        'style="min-height:50px">' + icon('report', 18) + 'Report a space</button>' +
       '</div>';
 
-    html += '<div class="chiprow" role="group" aria-label="Filter spaces">' +
+    left += '<div class="chiprow" role="group" aria-label="Filter spaces">' +
       [['all', 'All ' + states.length], ['quiet', 'Quiet only'], ['seats', 'Seats open']]
         .map(function (f) {
           return '<button class="btn btn--sm" type="button" data-action="study-filter" data-filter="' +
@@ -1035,22 +1232,52 @@
         }).join('') + '</div>';
 
     if (!shown.length) {
-      html += '<div class="card"><p class="empty">Nothing matches that filter right now.</p></div>';
+      left += '<div class="card"><p class="empty">Nothing matches that filter right now.</p></div>';
     }
 
-    html += '<div class="stack">';
+    left += '<div class="cards">';
     shown.forEach(function (x) {
-      html += spaceCard(x, b);
+      left += spaceCard(x, b);
     });
-    html += '</div>';
+    left += '</div>';
 
-    html += '<p class="footnote">Reports are anonymous and expire after ' + Store.reportTtlMinutes +
-      ' minutes, because a stale report is worse than none.</p>';
+    /* This half of the app belongs to the residents, and it says so. The
+       noise and seat numbers only work if people add to them, so nothing
+       here is behind the staff passcode. */
+    right += '' +
+      '<section class="card card--open">' +
+        '<p class="label">Anyone can update these</p>' +
+        '<p class="small" style="margin:0 0 11px">You do not need to be an RA, and you do not ' +
+          'sign in. Pick a space, say how loud it is and roughly how many seats are free. It is ' +
+          'anonymous, and it is the only way the numbers stay true.</p>' +
+        '<button class="btn btn--block" type="button" data-action="open-sheet" data-sheet="report">' +
+          'Report where you are now</button>' +
+        '<p class="footnote">' + live + ' live ' + (live === 1 ? 'report' : 'reports') +
+          ' in the building right now. Each one expires after ' + Store.reportTtlMinutes +
+          ' minutes, because a stale report is worse than none.</p>' +
+      '</section>';
+
+    if (bookableSpaces().length) {
+      right += '' +
+        '<section class="card">' +
+          '<p class="label">Some of these are bookable</p>' +
+          '<p class="small muted" style="margin:0 0 11px">' + bookableSpaces().length +
+            ' of these spaces have to be reserved through Outlook rather than just turned up to.</p>' +
+          '<a class="btn btn--block" href="#rooms">Book a room</a>' +
+        '</section>';
+    }
+
+    right += '' +
+      '<section class="card card--quiet">' +
+        '<p class="label">Quiet hours</p>' +
+        '<p class="small" style="margin:0">' + esc(b.quietHours) + ' across the whole building. ' +
+          'The fourth-floor lounge keeps them all day.</p>' +
+      '</section>';
 
     return {
       title: 'Study spaces',
       sub: 'Reported by residents &middot; quiet hours ' + esc(b.quietHours),
-      html: html
+      html: split(left, right)
     };
   }
 
@@ -1083,12 +1310,163 @@
           '<div class="meter"><div class="meter__fill ' +
             toneClass('meter__fill', x.level ? x.level.tone : 'muted') +
             '" style="width:' + pct + '%"></div></div>') +
-        (x.space.closed ? '' :
-          '<div class="cluster" style="margin-top:10px">' +
+        '<div class="cluster" style="margin-top:10px">' +
+          (x.space.closed ? '' :
             '<button class="btn btn--sm" type="button" data-action="open-sheet" data-sheet="report" ' +
-              'data-space="' + esc(x.space.id) + '">I am here now</button>' +
-          '</div>') +
+              'data-space="' + esc(x.space.id) + '">I am here now</button>') +
+          (x.space.booking
+            ? '<button class="btn btn--sm" type="button" data-action="open-sheet" data-sheet="book" ' +
+              'data-space="' + esc(x.space.id) + '">Book it</button>'
+            : '') +
+        '</div>' +
       '</article>';
+  }
+
+  /* ---- book a room ------------------------------------------------------ */
+
+  function viewRooms() {
+    var cfg = C(), bcfg = bookingCfg();
+    var rooms = bookableSpaces();
+    var pending = Store.bookings();
+    var html = '';
+
+    if (!bcfg.enabled || !rooms.length) {
+      return {
+        title: 'Book a room',
+        sub: esc((cfg.building || {}).name),
+        html: '<div class="card"><p class="empty">No space in this building takes bookings.</p></div>'
+      };
+    }
+
+    var left = '';
+
+    left += '<button class="btn btn--primary btn--block bigbtn" type="button" ' +
+      'data-action="open-sheet" data-sheet="book">' + icon('book', 18) +
+      'Book a room</button>';
+
+    /* Bookings you handed to Outlook. The app cannot know the answer, so it
+       asks you, rather than pretending to have checked. */
+    if (pending.length) {
+      left += '<section><h2 class="h2">You started these</h2><div class="stack">';
+      pending.slice().reverse().forEach(function (bg) {
+        var sp = spaceById(bg.spaceId);
+        var start = new Date(bg.startISO);
+        left += '' +
+          '<article class="card" style="padding:12px 14px">' +
+            '<div class="spread" style="align-items:flex-start">' +
+              '<div class="grow">' +
+                '<div class="strongtext" style="font-size:13px">' +
+                  esc(sp ? sp.name : bg.location) + '</div>' +
+                '<p class="small muted mono" style="margin:3px 0 0">' +
+                  esc(fmtDayShort(start)) + ' &middot; ' +
+                  esc(fmtTimeRange(start, bg.minutes)) + '</p>' +
+              '</div>' +
+              '<span class="pill ' + (bg.confirmed === true ? 'pill--good'
+                : bg.confirmed === false ? 'pill--crit' : 'pill--muted') + '">' +
+                (bg.confirmed === true ? 'Confirmed'
+                  : bg.confirmed === false ? 'Declined' : 'Waiting on Outlook') + '</span>' +
+            '</div>' +
+            (bg.confirmed === null
+              ? '<p class="small muted" style="margin:9px 0 0">Did the room accept it?</p>' +
+                '<div class="cluster" style="margin-top:7px">' +
+                  '<button class="btn btn--sm" type="button" data-action="book-result" ' +
+                    'data-id="' + esc(bg.id) + '" data-ok="1">Yes, it is booked</button>' +
+                  '<button class="btn btn--sm" type="button" data-action="book-result" ' +
+                    'data-id="' + esc(bg.id) + '" data-ok="0">No, it declined</button>' +
+                '</div>'
+              : '<div class="cluster" style="margin-top:9px">' +
+                  (bg.confirmed === false
+                    ? '<button class="btn btn--sm" type="button" data-action="open-sheet" ' +
+                      'data-sheet="book" data-space="' + esc(bg.spaceId) + '">Try another time</button>'
+                    : '') +
+                  '<button class="btn btn--sm" type="button" data-action="book-forget" ' +
+                    'data-id="' + esc(bg.id) + '">Clear</button>' +
+                '</div>') +
+          '</article>';
+      });
+      left += '</div><p class="footnote">This list is a reminder, not a record. Only Outlook ' +
+        'knows whether you have the room.</p></section>';
+    }
+
+    left += '<section><h2 class="h2">Rooms you can reserve</h2><div class="cards">';
+    rooms.forEach(function (sp) {
+      var bk = sp.booking;
+      var st = spaceState(sp);
+      left += '' +
+        '<article class="card" style="padding:13px 15px">' +
+          '<h3 style="margin:0;font-size:14px;font-weight:600">' + esc(sp.name) + '</h3>' +
+          '<p class="small muted" style="margin:3px 0 0">' + esc(sp.where) + ' &middot; ' +
+            sp.seats + ' seats</p>' +
+          '<dl class="facts">' +
+            '<div><dt>Open</dt><dd>' + esc(bk.hours || 'All day') + '</dd></div>' +
+            '<div><dt>Longest booking</dt><dd>' +
+              (bk.maxMinutes >= 60 ? (bk.maxMinutes / 60) + ' hours' : bk.maxMinutes + ' min') +
+              '</dd></div>' +
+            '<div><dt>Right now</dt><dd>' +
+              (sp.closed ? 'Closed' : (st.level ? esc(st.level.label) : 'No report')) + '</dd></div>' +
+          '</dl>' +
+          '<div class="cluster" style="margin-top:11px">' +
+            '<button class="btn btn--primary btn--sm" type="button" data-action="open-sheet" ' +
+              'data-sheet="book" data-space="' + esc(sp.id) + '">Book this room</button>' +
+            '<button class="btn btn--sm" type="button" data-action="copy" data-value="' +
+              esc(bk.location) + '">Copy the room name</button>' +
+          '</div>' +
+        '</article>';
+    });
+    left += '</div></section>';
+
+    /* ---- the right column: how this actually works ---- */
+    var right = '';
+
+    right += '' +
+      '<section class="card">' +
+        '<p class="label">How a booking happens</p>' +
+        '<ol class="numsteps">' +
+          (bcfg.steps || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') +
+        '</ol>' +
+        '<p class="footnote">' + esc(bcfg.accountNote || '') + '</p>' +
+      '</section>';
+
+    if (bcfg.availabilityEmbedUrl) {
+      right += '' +
+        '<section class="card card--flush">' +
+          '<div style="padding:13px 15px 0"><p class="label" style="margin:0">What is already booked</p>' +
+            '<p class="small muted" style="margin:4px 0 11px">Straight from the published Outlook ' +
+              'calendar for these rooms.</p></div>' +
+          '<div class="embedframe">' +
+            '<iframe src="' + esc(bcfg.availabilityEmbedUrl) + '" title="Room calendar" ' +
+              'loading="lazy" referrerpolicy="no-referrer"></iframe>' +
+          '</div>' +
+        '</section>';
+    } else {
+      right += '' +
+        '<section class="card">' +
+          '<p class="label">Why there is no availability grid here</p>' +
+          '<p class="small muted" style="margin:0 0 9px">' + esc(bcfg.availabilityNote || '') + '</p>' +
+          '<p class="small muted" style="margin:0">Reading a university calendar needs a signed-in ' +
+            'connection to Microsoft 365, which a page like this one has no safe way to hold. ' +
+            'Two ways to fix it, both from your side rather than this app&rsquo;s: publish the ' +
+            'room calendars in Outlook and paste the URL into ' +
+            '<span class="mono">booking.availabilityEmbedUrl</span>, or put a small server in ' +
+            'front of Microsoft Graph.</p>' +
+        '</section>';
+    }
+
+    right += '' +
+      '<section class="card card--quiet">' +
+        '<p class="label">The part people get wrong</p>' +
+        '<p class="small" style="margin:0">Typing the room into the Location box does not reserve ' +
+          'it. The room is a mailbox: it has to be <strong>invited</strong>, and it has to ' +
+          '<strong>accept</strong>. The buttons here do that for you, which is the whole reason ' +
+          'this screen exists.</p>' +
+      '</section>';
+
+    return {
+      title: 'Book a room',
+      sub: rooms.length + ' reservable ' + (rooms.length === 1 ? 'space' : 'spaces') +
+        ' &middot; through Outlook',
+      html: split(left, right)
+    };
   }
 
   /* ---- events ---------------------------------------------------------- */
@@ -1106,7 +1484,7 @@
     var total = rows * 7;
 
     var dotDays = {};
-    (cfg.events || []).forEach(function (ev) {
+    allEvents().forEach(function (ev) {
       var d = eventDate(ev);
       if (d.getMonth() === month.getMonth() && d.getFullYear() === month.getFullYear()) {
         dotDays[d.getDate()] = true;
@@ -1114,8 +1492,9 @@
     });
 
     var html = '';
+    var left = '';
 
-    html += '<div class="spread">' +
+    left += '<div class="spread">' +
       '<button class="btn btn--sm" type="button" data-action="month" data-delta="-1" ' +
         'aria-label="Previous month">' + icon('back', 15) + '</button>' +
       '<span class="grow" style="text-align:center;font-weight:600">' + esc(fmtMonth(month)) + '</span>' +
@@ -1123,42 +1502,53 @@
         'aria-label="Next month">' + icon('chevron', 15) + '</button>' +
       '</div>';
 
-    html += '<section class="card">';
-    html += '<div class="cal__dows">' + ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+    left += '<section class="card">';
+    left += '<div class="cal__dows">' + ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
       .map(function (d) { return '<span class="cal__dow">' + d + '</span>'; }).join('') + '</div>';
-    html += '<div class="cal__grid">';
+    left += '<div class="cal__grid">';
 
     for (var i = 0; i < total; i++) {
       var dayNum = i - lead + 1;
       if (dayNum < 1 || dayNum > daysInMonth) {
         var other = new Date(month.getFullYear(), month.getMonth(), dayNum);
-        html += '<span class="cal__cell cal__cell--muted">' + other.getDate() + '</span>';
+        left += '<span class="cal__cell cal__cell--muted">' + other.getDate() + '</span>';
         continue;
       }
       var cellDate = new Date(month.getFullYear(), month.getMonth(), dayNum);
       var isToday = sameDay(cellDate, today());
       var isSel = sameDay(cellDate, ui.selected);
       var cls = 'cal__cell' + (isSel ? ' cal__cell--sel' : (isToday ? ' cal__cell--today' : ''));
-      html += '<button class="' + cls + '" type="button" data-action="pick-day" data-date="' +
+      left += '<button class="' + cls + '" type="button" data-action="pick-day" data-date="' +
         isoDate(cellDate) + '" aria-pressed="' + (isSel ? 'true' : 'false') + '">' +
         '<span>' + dayNum + '</span>' +
         '<i class="' + (dotDays[dayNum] ? '' : 'is-hidden') + '"></i></button>';
     }
-    html += '</div></section>';
+    left += '</div></section>';
+
+    /* Who may change what: residents RSVP, RA staff post and cancel. */
+    if (isRa()) {
+      left += '<button class="btn btn--block" type="button" data-action="open-sheet" ' +
+        'data-sheet="addevent" style="min-height:48px">' +
+        '<span class="ratag">RA</span> Add an event</button>';
+    } else {
+      left += '<p class="footnote" style="margin:0">Events are posted by the RA staff. You can ' +
+        'RSVP to any of them, which helps whoever is hosting plan for numbers.</p>';
+    }
 
     var dayEvents = eventsOn(ui.selected);
-    html += '<section><h2 class="h2">' + esc(fmtDayLong(ui.selected)) +
+    var right = '';
+    right += '<section><h2 class="h2">' + esc(fmtDayLong(ui.selected)) +
       (sameDay(ui.selected, today()) ? ' &middot; today' : '') + '</h2>';
 
     if (!dayEvents.length) {
-      html += '<div class="card"><p class="empty">Nothing scheduled this day.</p></div>';
+      right += '<div class="card"><p class="empty">Nothing scheduled this day.</p></div>';
     } else {
-      html += '<div class="stack">';
+      right += '<div class="stack">';
       dayEvents.forEach(function (ev) {
         var host = staffById(ev.hostId);
         var going = Store.isGoing(ev.id);
         var count = (ev.going || 0) + (going ? 1 : 0);
-        html += '' +
+        right += '' +
           '<article class="card event" style="padding:12px 14px">' +
             '<span class="event__time">' + esc(ev.time) + '</span>' +
             '<div class="event__body">' +
@@ -1170,27 +1560,33 @@
               '<p class="event__where">' + esc(ev.where) +
                 (ev.note ? ' &middot; ' + esc(ev.note) : '') + '</p>' +
               '<div class="event__host">' + avatar(host, true) +
-                '<span>' + esc(host.name) + ' &middot; ' + esc(host.wing) + '</span></div>' +
+                '<span>' + esc(host.name || 'RA staff') +
+                  (host.wing ? ' &middot; ' + esc(host.wing) : '') +
+                  (ev.postedBy ? ' &middot; posted by ' + esc(ev.postedBy) : '') + '</span></div>' +
               '<div class="cluster" style="margin-top:10px">' +
                 '<button class="rsvp" type="button" data-action="rsvp" data-event="' + esc(ev.id) + '" ' +
                   'aria-pressed="' + (going ? 'true' : 'false') + '">' +
                   (going ? icon('check', 15) + 'Going' : 'I am going') +
                   '<span class="rsvp__count">' + count + '</span>' +
                 '</button>' +
+                (isRa()
+                  ? '<button class="btn btn--sm" type="button" data-action="cancel-event" ' +
+                    'data-event="' + esc(ev.id) + '">Cancel this event</button>'
+                  : '') +
               '</div>' +
             '</div>' +
           '</article>';
       });
-      html += '</div>';
+      right += '</div>';
     }
-    html += '</section>';
+    right += '</section>';
 
     var next = upcomingEvents(4).filter(function (ev) { return !sameDay(eventDate(ev), ui.selected); });
     if (next.length) {
-      html += '<section><h2 class="h2">Coming up</h2><div class="card card--flush">';
+      right += '<section><h2 class="h2">Coming up</h2><div class="card card--flush">';
       next.slice(0, 3).forEach(function (ev) {
         var d = eventDate(ev);
-        html += '' +
+        right += '' +
           '<button class="row" type="button" data-action="pick-day" data-date="' + isoDate(d) + '" ' +
             'style="width:100%;border:0;background:none;text-align:left;cursor:pointer;font:inherit;color:inherit">' +
             '<span class="none mono small muted" style="width:54px">' +
@@ -1201,12 +1597,16 @@
             '</span>' + icon('chevron', 16) +
           '</button>';
       });
-      html += '</div></section>';
+      right += '</div></section>';
     }
+
+    var cancelledCount = allEvents().length;
+    html = split(left, right);
 
     return {
       title: fmtMonth(month),
-      sub: esc((C().building || {}).name) + ' &middot; ' + (C().events || []).length + ' RA events',
+      sub: esc((C().building || {}).name) + ' &middot; ' + cancelledCount + ' RA events' +
+        (isRa() ? ' &middot; you can post' : ''),
       html: html
     };
   }
@@ -1217,7 +1617,7 @@
     var s = Store.get(), cfg = C();
     var theme = currentTheme();
     var room = myRoom();
-    var html = '';
+    var html = '<div class="cards">';
 
     html += '' +
       '<section class="card">' +
@@ -1235,17 +1635,30 @@
         '</div>' +
       '</section>';
 
+    var access = cfg.staffAccess || {};
     html += '' +
       '<section class="card">' +
-        '<div class="switchrow" style="padding-top:0">' +
-          '<span class="switchrow__text">' +
-            '<span class="switchrow__title">RA mode</span>' +
-            '<span class="switchrow__sub">Shows the duty controls: set your status, post and clear ' +
-              'alerts. In a real deployment this comes from your staff login, not a switch.</span>' +
+        '<div class="spread" style="align-items:flex-start">' +
+          '<span class="switchrow__text grow">' +
+            '<span class="switchrow__title">' +
+              (isRa() ? '<span class="ratag">RA</span> Staff mode is on' : 'Staff mode') + '</span>' +
+            '<span class="switchrow__sub">' +
+              (isRa()
+                ? 'You can set the duty status, post and clear alerts, and add or cancel events. ' +
+                  'Turn it off when you hand the duty phone over.'
+                : 'Posting alerts and changing events is RA-only and needs the staff passcode. ' +
+                  'Everything else, including reporting a study space and RSVPing, is open to ' +
+                  'every resident without it.') +
+            '</span>' +
           '</span>' +
-          '<button class="switch" type="button" role="switch" data-action="toggle-ra" ' +
-            'aria-checked="' + (s.raMode ? 'true' : 'false') + '" aria-label="RA mode"></button>' +
+          (isRa()
+            ? '<button class="btn" type="button" data-action="ra-lock">Turn off</button>'
+            : '<button class="btn" type="button" data-action="open-sheet" data-sheet="staff">' +
+              'Unlock</button>') +
         '</div>' +
+        '<p class="footnote">' + esc(access.roleNote || '') +
+          '. The passcode is a stand-in so a resident cannot flip this by accident; it is not ' +
+          'security, because this page has no server to check it.</p>' +
       '</section>';
 
     html += '' +
@@ -1279,9 +1692,21 @@
       '<section class="card">' +
         '<p class="label">Install it</p>' +
         '<p class="small muted" style="margin:0">On iPhone, tap Share then &ldquo;Add to Home ' +
-          'Screen&rdquo;. On Android, tap the menu then &ldquo;Install app&rdquo;. It then opens ' +
-          'full screen and the exit information works without a signal.</p>' +
+          'Screen&rdquo;. On Android, tap the menu then &ldquo;Install app&rdquo;. On a computer, ' +
+          'look for the install icon in the address bar. It then opens in its own window and the ' +
+          'exit information works without a signal.</p>' +
       '</section>';
+
+    html += '' +
+      '<section class="card">' +
+        '<p class="label">On a computer</p>' +
+        '<p class="small muted" style="margin:0 0 10px">The app lays itself out in two columns ' +
+          'on a wide screen and takes keyboard shortcuts.</p>' +
+        '<button class="btn" type="button" data-action="open-sheet" data-sheet="keys">' +
+          'See the shortcuts</button>' +
+      '</section>';
+
+    html += '</div>';
 
     return { title: 'Settings', sub: esc((cfg.building || {}).name), html: html };
   }
@@ -1327,20 +1752,23 @@
       return {
         title: 'Are you an RA?',
         body: '' +
-          '<p class="small muted" style="margin:0">RA mode adds the duty controls. You can change ' +
-            'this later in Settings.</p>' +
+          '<p class="small muted" style="margin:0">Residents can do everything except post ' +
+            'notices and change events. Staff mode needs the passcode, and you can unlock it ' +
+            'later in Settings.</p>' +
           '<div class="optionlist">' +
             '<button class="option" type="button" data-action="setup-role" data-ra="0">' +
               '<span class="option__text">No, I live here' +
-                '<span class="option__sub">The resident view</span></span>' +
+                '<span class="option__sub">Report study spaces, RSVP, see alerts</span></span>' +
               icon('chevron', 16) + '</button>' +
-            '<button class="option" type="button" data-action="setup-role" data-ra="1">' +
+            '<button class="option option--accent" type="button" data-action="setup-role" data-ra="1">' +
               '<span class="option__text">Yes, I am on the staff' +
-                '<span class="option__sub">Adds status, alerts and the duty console</span></span>' +
+                '<span class="option__sub">Asks for the staff passcode next</span></span>' +
               icon('chevron', 16) + '</button>' +
           '</div>'
       };
     }
+
+    if (step === 3) return staffBody({ thenStep: 2 });
 
     var room = myRoom();
     var stair = nearestExitStair(room);
@@ -1427,6 +1855,7 @@
 
     if (step === 0) {
       var open = allSpaceStates().filter(function (x) { return !x.space.closed; });
+      /* No passcode, no account, no RA. This is the residents' half. */
       return {
         title: 'Where are you?',
         body: '' +
@@ -1623,7 +2052,254 @@
     return { title: s.alert ? 'Get out now' : 'Walk-out practice', body: body };
   }
 
+  /* ---- the staff door -------------------------------------------------- */
+
+  function staffBody(opts) {
+    var access = C().staffAccess || {};
+    var then = opts && opts.thenStep;
+    return {
+      title: 'Staff passcode',
+      body: '' +
+        '<p class="small muted" style="margin:0">Only RA staff can post an alert, set the duty ' +
+          'status, or add and cancel events. Everything else in the app works without this.</p>' +
+        '<form id="staff-form"' + (then === undefined ? '' : ' data-then="' + then + '"') + '>' +
+          '<div class="field">' +
+            '<label for="staff-code">Passcode</label>' +
+            '<input class="input" id="staff-code" type="text" inputmode="numeric" ' +
+              'autocomplete="off" maxlength="12" placeholder="4 digits">' +
+          '</div>' +
+          '<p class="field__err" id="staff-err" hidden>That is not the staff passcode.</p>' +
+          '<button class="btn btn--primary btn--block" type="submit" style="margin-top:10px">' +
+            'Unlock staff mode</button>' +
+        '</form>' +
+        '<p class="footnote" style="margin:0">' + esc(access.hint || '') +
+          '. This is a prototype gate, not security: the passcode ships inside a file your ' +
+          'browser downloads. A deployment checks your university login on a server instead.</p>'
+    };
+  }
+
+  function sheetStaff() { return staffBody(); }
+
+  /* ---- book a room through Outlook -------------------------------------- */
+
+  function sheetBook() {
+    var step = ui.sheet.step || 0;
+    var bcfg = bookingCfg();
+    var rooms = bookableSpaces();
+    var draft = ui.draft || (ui.draft = {
+      spaceId: (ui.sheet.params || {}).space || null,
+      date: isoDate(today()),
+      time: '19:00',
+      minutes: bcfg.defaultMinutes || 60
+    });
+
+    if (step === 0) {
+      return {
+        title: 'Which room?',
+        body: '' +
+          '<p class="small muted" style="margin:0">These are the spaces you have to reserve. ' +
+            'Everything else in the building is first come, first served.</p>' +
+          '<div class="optionlist">' +
+            rooms.map(function (sp) {
+              return '<button class="option option--accent" type="button" data-action="book-space" ' +
+                'data-space="' + esc(sp.id) + '">' +
+                '<span class="option__text">' + esc(sp.name) +
+                  '<span class="option__sub">' + esc(sp.where) + ' &middot; ' + sp.seats +
+                    ' seats &middot; up to ' + Math.round((sp.booking.maxMinutes || 60) / 60) +
+                    ' hours</span></span>' +
+                icon('chevron', 16) + '</button>';
+            }).join('') +
+          '</div>' +
+          '<p class="footnote" style="margin:0">' + esc(bcfg.availabilityNote || '') + '</p>'
+      };
+    }
+
+    var space = spaceById(draft.spaceId) || rooms[0];
+    if (!space) {
+      return { title: 'Book a room', body: '<p class="empty">No rooms in this building take bookings.</p>' };
+    }
+    var bk = space.booking || {};
+    var maxMin = bk.maxMinutes || 120;
+    var lengths = (bcfg.lengthOptions || [30, 60, 90, 120]).filter(function (m) { return m <= maxMin; });
+    if (draft.minutes > maxMin) draft.minutes = lengths[lengths.length - 1];
+
+    if (step === 1) {
+      var days = [];
+      for (var i = 0; i < 14; i++) days.push(addDays(today(), i));
+      return {
+        title: esc(space.name),
+        body: '' +
+          '<p class="small muted" style="margin:0">Open ' + esc(bk.hours || 'all day') +
+            '. The app fills this into Outlook for you in the next step.</p>' +
+          '<div class="field">' +
+            '<label for="book-date">Day</label>' +
+            '<select class="select" id="book-date">' +
+              days.map(function (d) {
+                var v = isoDate(d);
+                return '<option value="' + v + '"' + (v === draft.date ? ' selected' : '') + '>' +
+                  esc(fmtDayLong(d)) + (sameDay(d, today()) ? ' (today)' : '') + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="book-time">Start</label>' +
+            '<select class="select" id="book-time">' +
+              timeSlots(bk).map(function (t) {
+                return '<option value="' + t[0] + '"' + (t[0] === draft.time ? ' selected' : '') +
+                  '>' + esc(t[1]) + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<p class="label" style="margin:4px 0 0">How long</p>' +
+          '<div class="chiprow">' +
+            lengths.map(function (m) {
+              return '<button class="btn btn--sm" type="button" data-action="book-len" data-min="' + m +
+                '" aria-pressed="' + (draft.minutes === m ? 'true' : 'false') + '">' +
+                (m >= 60 ? (m / 60) + (m === 60 ? ' hour' : ' hours') : m + ' min') + '</button>';
+            }).join('') +
+          '</div>' +
+          (bk.rules && bk.rules.length
+            ? '<div class="infobox" style="margin-top:4px"><p class="label">Rules for this room</p>' +
+              '<ul class="rulelist">' + bk.rules.map(function (r) {
+                return '<li>' + esc(r) + '</li>';
+              }).join('') + '</ul></div>'
+            : '') +
+          '<button class="btn btn--primary btn--block bigbtn" type="button" ' +
+            'data-action="book-review">Next: hand it to Outlook</button>' +
+          '<button class="btn btn--block" type="button" data-action="sheet-step" data-step="0">' +
+            'Pick a different room</button>'
+      };
+    }
+
+    /* step 2: the handoff */
+    var start = bookingStart(draft.date, draft.time);
+    var url = outlookComposeUrl(space, start, draft.minutes);
+    return {
+      title: 'Send it from Outlook',
+      body: '' +
+        '<div class="resultcard">' +
+          '<div class="strongtext">' + esc(space.name) + '</div>' +
+          '<p class="small muted" style="margin:4px 0 0">' + esc(fmtDayLong(start)) + ' &middot; ' +
+            esc(fmtTimeRange(start, draft.minutes)) + '</p>' +
+        '</div>' +
+        '<a class="btn btn--primary btn--block bigbtn" href="' + esc(url) + '" ' +
+          'target="_blank" rel="noopener" data-action="book-sent" data-space="' + esc(space.id) + '">' +
+          icon('calendar', 18) + 'Open this event in Outlook</a>' +
+        '<button class="btn btn--block" type="button" data-action="book-ics" data-space="' +
+          esc(space.id) + '">Download the invite instead (.ics)</button>' +
+        '<p class="footnote" style="margin:0">' + esc(bcfg.accountNote || '') + '</p>' +
+        '<div class="divider"></div>' +
+        '<p class="label" style="margin:0">If you would rather do it by hand</p>' +
+        '<p class="small muted" style="margin:0">Make a new Outlook event and copy these two in. ' +
+          'The room has to be invited, not just typed into Location.</p>' +
+        copyRow('Location', bk.location || space.name) +
+        (bk.mailbox ? copyRow('Invite this address', bk.mailbox) : '') +
+        '<ol class="numsteps">' +
+          (bcfg.steps || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') +
+        '</ol>' +
+        '<p class="footnote" style="margin:0">DormLink cannot see your university calendar, so it ' +
+          'cannot tell you whether this slot is free or confirm the booking. Outlook does both ' +
+          'when you send the invite.</p>'
+    };
+  }
+
+  function copyRow(label, value) {
+    return '' +
+      '<div class="copyrow">' +
+        '<span class="copyrow__text">' +
+          '<span class="label" style="margin:0">' + esc(label) + '</span>' +
+          '<code class="copyrow__value">' + esc(value) + '</code>' +
+        '</span>' +
+        '<button class="btn btn--sm" type="button" data-action="copy" data-value="' + esc(value) +
+          '">Copy</button>' +
+      '</div>';
+  }
+
+  /* ---- keyboard shortcuts ---------------------------------------------- */
+
+  function sheetKeys() {
+    var rows = [
+      ['1 &ndash; 6', 'Jump to a tab, left to right'],
+      ['B', 'Book a room'],
+      ['R', 'Report a study space'],
+      ['F', 'Find me a seat'],
+      ['H', 'Get help deciding who to call'],
+      ['E', 'Walk me out, step by step'],
+      [',', 'Settings'],
+      ['?', 'This list'],
+      ['Esc', 'Close whatever is open']
+    ];
+    return {
+      title: 'Keyboard shortcuts',
+      body: '' +
+        '<p class="small muted" style="margin:0">On a computer. Shortcuts are ignored while you ' +
+          'are typing in a field.</p>' +
+        '<ul class="keylist">' +
+          rows.map(function (r) {
+            return '<li><kbd>' + r[0] + '</kbd><span>' + esc(r[1]) + '</span></li>';
+          }).join('') +
+        '</ul>'
+    };
+  }
+
+  /* ---- RA: add an event ------------------------------------------------- */
+
+  function sheetAddEvent() {
+    var cfg = C();
+    if (!isRa()) return staffBody();
+    var days = [];
+    for (var i = 0; i < 60; i++) days.push(addDays(today(), i));
+    return {
+      title: 'Add an event',
+      body: '' +
+        '<p class="small muted" style="margin:0">It appears on the calendar for everyone in the ' +
+          'building straight away, and residents can RSVP to it.</p>' +
+        '<form id="event-form" class="stack">' +
+          '<div class="field">' +
+            '<label for="ev-title">What is it</label>' +
+            '<input class="input" id="ev-title" type="text" maxlength="70" required ' +
+              'placeholder="Floor meeting: spring room selection">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="ev-date">Day</label>' +
+            '<select class="select" id="ev-date">' +
+              days.map(function (d) {
+                return '<option value="' + isoDate(d) + '">' + esc(fmtDayLong(d)) + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="ev-time">Time</label>' +
+            '<select class="select" id="ev-time">' +
+              timeSlots({}).map(function (t) {
+                return '<option value="' + esc(t[1]) + '"' +
+                  (t[0] === '19:00' ? ' selected' : '') + '>' + esc(t[1]) + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="ev-where">Where</label>' +
+            '<input class="input" id="ev-where" type="text" maxlength="60" required ' +
+              'placeholder="3 East lounge">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="ev-scope">Who it is for</label>' +
+            '<input class="input" id="ev-scope" type="text" maxlength="30" value="Hall-wide">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="ev-note">Anything else (optional)</label>' +
+            '<input class="input" id="ev-note" type="text" maxlength="90" ' +
+              'placeholder="Ends before quiet hours">' +
+          '</div>' +
+          '<button class="btn btn--primary btn--block" type="submit">Post to the calendar</button>' +
+        '</form>'
+    };
+  }
+
   function sheetRaConsole() {
+    /* Nothing in the resident UI opens this, but the check belongs here too:
+       the only way in is through the passcode. */
+    if (!isRa()) return staffBody();
     var s = Store.get(), cfg = C();
     var duty = dutyStaffFor(today());
     var live = Store.liveReports().length;
@@ -1700,7 +2376,35 @@
           'are attached automatically, so an alert cannot go out without them.</p>';
     }
 
+    /* Events are RA-only to change, so the controls live in here with the
+       rest of the staff writes. */
+    var mine = Store.addedEvents();
     body += '' +
+      '<div class="divider"></div>' +
+      '<p class="label" style="margin:0">Events</p>' +
+      '<button class="btn btn--block" type="button" data-action="open-sheet" data-sheet="addevent">' +
+        'Add an event to the calendar</button>' +
+      (mine.length
+        ? '<ul class="donelist">' + mine.map(function (ev) {
+            return '<li>' + icon('check', 15) + '<span>' + esc(ev.title) + ' &middot; ' +
+              esc(fmtDayShort(eventDate(ev))) + '</span></li>';
+          }).join('') + '</ul>'
+        : '<p class="footnote" style="margin:0">Cancel an event from its card on the calendar.</p>') +
+      (function () {
+        /* Cancelling is one tap on a public calendar, so it has to be
+           reversible. Anything taken down is listed here until it is put back. */
+        var gone = cancelledEvents();
+        if (!gone.length) return '';
+        return '<p class="label" style="margin:10px 0 0">Taken down</p>' +
+          '<div class="stack">' + gone.map(function (ev) {
+            return '<div class="spread">' +
+              '<span class="grow small">' + esc(ev.title) + ' &middot; ' +
+                esc(fmtDayShort(eventDate(ev))) + '</span>' +
+              '<button class="btn btn--sm" type="button" data-action="restore-event" ' +
+                'data-event="' + esc(ev.id) + '">Put it back</button>' +
+            '</div>';
+          }).join('') + '</div>';
+      })() +
       '<div class="divider"></div>' +
       '<p class="label" style="margin:0">Right now</p>' +
       '<ul class="donelist">' +
@@ -1709,7 +2413,11 @@
         '<li>' + icon('check', 15) + '<span>On duty: ' + esc(duty.name) + '</span></li>' +
       '</ul>' +
       '<p class="footnote" style="margin:0">A muster-point roster needs a backend: this browser can ' +
-        'only see its own check-in.</p>';
+        'only see its own check-in.</p>' +
+      '<div class="divider"></div>' +
+      '<button class="btn btn--block" type="button" data-action="ra-lock">' +
+        'Turn staff mode off</button>' +
+      '<p class="footnote" style="margin:0">Do this when you hand the duty phone over.</p>';
 
     return { title: 'Duty controls', body: body };
   }
@@ -1720,7 +2428,11 @@
     report: sheetReport,
     findseat: sheetFindSeat,
     evacuate: sheetEvacuate,
-    raconsole: sheetRaConsole
+    raconsole: sheetRaConsole,
+    staff: sheetStaff,
+    book: sheetBook,
+    addevent: sheetAddEvent,
+    keys: sheetKeys
   };
 
   /* ----------------------------------------------------------- the router */
@@ -1742,8 +2454,9 @@
     oncall: { render: viewOnCall, tab: 'oncall' },
     exits: { render: viewExits, tab: 'exits' },
     study: { render: viewStudy, tab: 'study' },
+    rooms: { render: viewRooms, tab: 'rooms' },
     events: { render: viewEvents, tab: 'events' },
-    settings: { render: viewSettings, tab: null }
+    settings: { render: viewSettings, tab: 'settings' }
   };
 
   function routeName() {
@@ -1822,6 +2535,15 @@
       ui.sheet.step = 1;
     } else if (name === 'report') {
       ui.draft = {};
+    } else if (name === 'book') {
+      var bcfg = bookingCfg();
+      ui.draft = {
+        spaceId: (params && params.space) || null,
+        date: isoDate(today()),
+        time: '19:00',
+        minutes: bcfg.defaultMinutes || 60
+      };
+      if (ui.draft.spaceId) ui.sheet.step = 1;
     } else if (name === 'setup') {
       ui.draft = null;
     }
@@ -1921,6 +2643,60 @@
       });
     }
 
+    var staffForm = byId('staff-form');
+    if (staffForm) {
+      staffForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var field = byId('staff-code');
+        if (Store.raUnlock(field.value)) {
+          var then = staffForm.getAttribute('data-then');
+          if (then === null) { closeSheet(); render(); }
+          else setStep(Number(then));
+          toast('Staff mode on');
+        } else {
+          byId('staff-err').hidden = false;
+          field.value = '';
+          field.focus();
+        }
+      });
+    }
+
+    var eventForm = byId('event-form');
+    if (eventForm) {
+      eventForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var title = byId('ev-title').value.trim();
+        var where = byId('ev-where').value.trim();
+        if (!title || !where) return;
+        var made = Store.addEvent({
+          title: title,
+          where: where,
+          date: byId('ev-date').value,
+          time: byId('ev-time').value,
+          scope: byId('ev-scope').value.trim() || 'Hall-wide',
+          note: byId('ev-note').value.trim(),
+          hostId: (dutyStaffFor(today()) || {}).id || '',
+          postedBy: dutyStaffFor(today()).name
+        });
+        if (!made) { toast('Staff mode is off'); return; }
+        ui.selected = parseDate(made.date);
+        ui.month = new Date(ui.selected.getFullYear(), ui.selected.getMonth(), 1);
+        closeSheet();
+        if (routeName() !== 'events') window.location.hash = '#events';
+        else render();
+        toast('Posted to the calendar');
+      });
+    }
+
+    var bookDate = byId('book-date');
+    if (bookDate) {
+      bookDate.addEventListener('change', function () { ui.draft.date = bookDate.value; });
+    }
+    var bookTime = byId('book-time');
+    if (bookTime) {
+      bookTime.addEventListener('change', function () { ui.draft.time = bookTime.value; });
+    }
+
     var range = byId('seats-range');
     if (range) {
       range.addEventListener('input', function () {
@@ -1955,9 +2731,9 @@
     }
     if (action === 'setup-skip') { setStep(1); return; }
     if (action === 'setup-role') {
-      Store.setRaMode(d('ra') === '1');
       Store.setProfile({ onboarded: true });
-      setStep(2);
+      /* Saying you are staff is not enough: the passcode step comes next. */
+      setStep(d('ra') === '1' ? 3 : 2);
       return;
     }
 
@@ -2006,6 +2782,71 @@
     /* study */
     if (action === 'study-filter') { ui.studyFilter = d('filter'); render(); return; }
 
+    /* booking a room through Outlook */
+    if (action === 'book-space') { ui.draft.spaceId = d('space'); setStep(1); return; }
+    if (action === 'book-len') { ui.draft.minutes = Number(d('min')); render(); return; }
+    if (action === 'book-review') {
+      var dateEl = byId('book-date'), timeEl = byId('book-time');
+      if (dateEl) ui.draft.date = dateEl.value;
+      if (timeEl) ui.draft.time = timeEl.value;
+      setStep(2);
+      return;
+    }
+    if (action === 'book-sent') {
+      /* The link opens Outlook in a new tab; we only note that it happened,
+         because nothing here can see whether the room says yes. */
+      var sp = spaceById(d('space'));
+      if (sp) {
+        Store.addBooking({
+          spaceId: sp.id,
+          location: (sp.booking || {}).location || sp.name,
+          startISO: bookingStart(ui.draft.date, ui.draft.time).toISOString(),
+          minutes: ui.draft.minutes
+        });
+      }
+      window.open(el.getAttribute('href'), '_blank', 'noopener');
+      /* Straight to the Book tab, where it asks whether the room accepted.
+         Set the hash rather than unwinding history, so the navigation cannot
+         race the sheet's own history entry. */
+      ui.sheet = null;
+      ui.draft = null;
+      if (routeName() !== 'rooms') window.location.hash = '#rooms';
+      else render();
+      toast('Send it from Outlook to finish');
+      return;
+    }
+    if (action === 'book-ics') {
+      var spi = spaceById(d('space'));
+      if (spi) {
+        downloadIcs(spi, bookingStart(ui.draft.date, ui.draft.time), ui.draft.minutes);
+        Store.addBooking({
+          spaceId: spi.id,
+          location: (spi.booking || {}).location || spi.name,
+          startISO: bookingStart(ui.draft.date, ui.draft.time).toISOString(),
+          minutes: ui.draft.minutes
+        });
+        toast('Invite downloaded, open it in Outlook');
+      }
+      return;
+    }
+    if (action === 'book-result') {
+      Store.setBookingResult(d('id'), d('ok') === '1');
+      render();
+      return;
+    }
+    if (action === 'book-forget') { Store.forgetBooking(d('id')); render(); return; }
+
+    if (action === 'copy') {
+      var text = d('value') || '';
+      var done = function () { toast('Copied'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { selectFallback(el, text); });
+      } else {
+        selectFallback(el, text);
+      }
+      return;
+    }
+
     /* events */
     if (action === 'pick-day') {
       ui.selected = parseDate(d('date'));
@@ -2020,9 +2861,25 @@
       return;
     }
     if (action === 'rsvp') {
+      /* Open to every resident. The RSVP is the one thing on this screen a
+         resident may change. */
       Store.toggleRsvp(d('event'));
       render();
       toast(Store.isGoing(d('event')) ? 'You are going' : 'Taken off the list');
+      return;
+    }
+    if (action === 'restore-event') {
+      Store.restoreEvent(d('event'));
+      render();
+      toast('Back on the calendar');
+      return;
+    }
+    if (action === 'cancel-event') {
+      if (!isRa()) { openSheet('staff'); return; }
+      var gone = eventById(d('event'));
+      Store.cancelEvent(d('event'));
+      render();
+      toast(gone ? 'Cancelled: ' + gone.title : 'Event cancelled');
       return;
     }
 
@@ -2033,10 +2890,11 @@
       toast('Status updated');
       return;
     }
-    if (action === 'toggle-ra') {
-      Store.setRaMode(!Store.get().raMode);
+    if (action === 'ra-lock') {
+      Store.raLock();
+      closeSheet();
       render();
-      toast(Store.get().raMode ? 'RA mode on' : 'RA mode off');
+      toast('Staff mode off');
       return;
     }
     if (action === 'dismiss-tour') { Store.setTourSeen(true); render(); return; }
@@ -2057,6 +2915,23 @@
     }
   }
 
+  /* Clipboard access can be refused, and in that case the next best thing is
+     to put the text where it can be copied by hand. */
+  function selectFallback(el, text) {
+    var row = el.closest ? el.closest('.copyrow') : null;
+    var code = row ? row.querySelector('.copyrow__value') : null;
+    if (code && window.getSelection) {
+      var range = document.createRange();
+      range.selectNodeContents(code);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      toast('Selected, press copy on your keyboard');
+      return;
+    }
+    toast(text);
+  }
+
   /* ---- toast ------------------------------------------------------------ */
 
   var toastTimer = null;
@@ -2072,6 +2947,39 @@
     toastTimer = window.setTimeout(function () {
       if (node.parentNode) node.parentNode.removeChild(node);
     }, 2600);
+  }
+
+  /* ---- keyboard, for the people on a laptop ------------------------------
+     Single keys, because this is not an editor and there is nothing to type
+     on most screens. Anything typed into a field is left alone. */
+
+  var TAB_KEYS = ['now', 'oncall', 'exits', 'study', 'rooms', 'events'];
+
+  function typingInField(target) {
+    if (!target || !target.tagName) return false;
+    var tag = target.tagName.toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+  }
+
+  function handleShortcut(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (typingInField(e.target)) return;
+
+    var k = e.key;
+
+    if (k === '?') { e.preventDefault(); openSheet('keys'); return; }
+    if (ui.sheet) return;
+
+    if (k >= '1' && k <= '6') {
+      var route = TAB_KEYS[Number(k) - 1];
+      if (route) { e.preventDefault(); window.location.hash = '#' + route; }
+      return;
+    }
+    if (k === ',') { e.preventDefault(); window.location.hash = '#settings'; return; }
+
+    var sheets = { b: 'book', r: 'report', f: 'findseat', h: 'help', e: 'evacuate' };
+    var want = sheets[String(k).toLowerCase()];
+    if (want) { e.preventDefault(); openSheet(want); }
   }
 
   /* ------------------------------------------------------------------ boot */
@@ -2090,6 +2998,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && ui.sheet) { e.preventDefault(); closeSheet(); return; }
       trapTab(e);
+      handleShortcut(e);
     });
 
     window.addEventListener('popstate', function () {
