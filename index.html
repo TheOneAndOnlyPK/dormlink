@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DormLink</title>
+<meta name="description" content="The information residents need during an emergency: who is on duty, where the exits are, and what is happening right now.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1216" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DormLink">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<a class="skiplink" href="#view">Skip to content</a>
+
+<div class="shell">
+
+  <header class="appbar">
+    <div class="appbar__text">
+      <p class="appbar__title" id="appbar-title">DormLink</p>
+      <p class="appbar__sub" id="appbar-sub">Starting&hellip;</p>
+    </div>
+    <a class="iconbtn" href="#settings" id="settings-link" aria-label="Settings">
+      <svg width="21" height="21" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="2.4"/><path d="M10 2.6v2M10 15.4v2M3.8 6.4l1.7 1M14.5 12.6l1.7 1M3.8 13.6l1.7-1M14.5 7.4l1.7-1"/></svg>
+    </a>
+  </header>
+
+  <div class="bannerslot" id="bannerslot" role="status" aria-live="polite"></div>
+
+  <main class="view" id="view" tabindex="-1">
+    <p class="loading">Loading&hellip;</p>
+  </main>
+
+  <nav class="tabbar" aria-label="Main">
+    <a class="tab" href="#now" data-tab="now">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.2 10 3.3l7 5.9V16a1 1 0 0 1-1 1h-3.4v-4.6H7.4V17H4a1 1 0 0 1-1-1V9.2Z"/></svg>
+      <span>Now</span>
+    </a>
+    <a class="tab" href="#oncall" data-tab="oncall">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.2 3.5h2.6l1.3 3.6-2 1.4a9.4 9.4 0 0 0 4.4 4.4l1.4-2 3.6 1.3v2.6a1.2 1.2 0 0 1-1.3 1.2A13.2 13.2 0 0 1 4 4.8 1.2 1.2 0 0 1 5.2 3.5Z"/></svg>
+      <span>On call</span>
+    </a>
+    <a class="tab" href="#exits" data-tab="exits">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17.5s5.6-5 5.6-9A5.6 5.6 0 0 0 4.4 8.5c0 4 5.6 9 5.6 9Z"/><circle cx="10" cy="8.3" r="2.1"/></svg>
+      <span>Exits</span>
+    </a>
+    <a class="tab" href="#study" data-tab="study">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h4.5A2.5 2.5 0 0 1 10 7v9.5a2 2 0 0 0-2-1.5H3V4.5Z"/><path d="M17 4.5h-4.5A2.5 2.5 0 0 0 10 7v9.5a2 2 0 0 1 2-1.5h5V4.5Z"/></svg>
+      <span>Study</span>
+    </a>
+    <a class="tab" href="#events" data-tab="events">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="14" height="12" rx="2"/><path d="M3 9h14M7 3v3M13 3v3"/></svg>
+      <span>Events</span>
+    </a>
+  </nav>
+
+</div>
+
+<noscript>
+  <div class="noscript">
+    <strong>DormLink needs JavaScript to run.</strong>
+    Printed evacuation plans are posted beside every stairwell on each floor. Use those, and call 911 in an emergency.
+  </div>
+</noscript>
+
+<script src="data.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
