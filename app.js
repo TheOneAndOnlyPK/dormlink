@@ -2076,6 +2076,15 @@
     var cfg = C(), con = cfg.contacts || {};
 
     if (step === 0) {
+      /* The dot beside each option is coloured by who answers. Nobody can be
+         expected to guess that, so the key goes directly under the list, and
+         only names the tones this building's own topics actually use. */
+      var toneKey = cfg.helpToneKey || {};
+      var tones = [];
+      (cfg.helpTopics || []).forEach(function (t) {
+        if (toneKey[t.tone] && tones.indexOf(t.tone) < 0) tones.push(t.tone);
+      });
+
       return {
         title: 'What is happening?',
         body: '' +
@@ -2089,7 +2098,17 @@
                 '<span class="option__text">' + esc(t.label) + '</span>' +
                 icon('chevron', 16) + '</button>';
             }).join('') +
-          '</div>'
+          '</div>' +
+          /* One tone in use is not a code, so there is nothing to explain. */
+          (tones.length > 1
+            ? '<div class="dotkey">' +
+                '<p class="label">What the dot means</p>' +
+                '<ul>' + tones.map(function (tn) {
+                  return '<li><span class="dotkey__mark ' + toneClass('dotkey__mark', tn) +
+                    '"></span><span>' + esc(toneKey[tn]) + '</span></li>';
+                }).join('') + '</ul>' +
+              '</div>'
+            : '')
       };
     }
 
@@ -2547,9 +2566,8 @@
             'so it is worth picking the honest one.</p>' +
           '<div class="optionlist">' +
             (oo.purposes || []).map(function (pu) {
-              return '<button class="option' +
-                (pu.id === 'policy' || pu.id === 'wellbeing' ? ' option--accent' : '') +
-                '" type="button" data-action="sched-purpose" data-purpose="' + esc(pu.id) + '">' +
+              return '<button class="option" type="button" ' +
+                'data-action="sched-purpose" data-purpose="' + esc(pu.id) + '">' +
                 '<span class="option__text">' + esc(pu.label) +
                   '<span class="option__sub">' + esc((pu.prompts || [])[0] || '') + '</span></span>' +
                 icon('chevron', 16) + '</button>';

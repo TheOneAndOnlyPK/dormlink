@@ -1543,3 +1543,22 @@ kbd {
 
 /* The note label is for screen readers; the placeholder carries it visually. */
 .none-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- key for the colour-coded dots in the help flow --------------------
+   Lives directly under the list it explains. The swatch is the same 10px
+   circle as .option__mark, so the match is read rather than worked out. */
+.dotkey {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm, 10px);
+  padding: 10px 13px 11px;
+}
+.dotkey .label { margin: 0 0 7px; }
+.dotkey ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+/* Top-aligned, not centred: a line that wraps on a narrow phone should still
+   have its dot beside the first word rather than floating in the middle. */
+.dotkey li { display: flex; align-items: flex-start; gap: 10px; font-size: 12px; line-height: 1.45; color: var(--fg-2); }
+.dotkey__mark { flex: none; width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: var(--fg-3, var(--fg-2)); }
+.dotkey__mark--crit { background: var(--crit); }
+.dotkey__mark--warn { background: var(--warn); }
+.dotkey__mark--accent { background: var(--accent); }
+.dotkey__mark--good { background: var(--good); }

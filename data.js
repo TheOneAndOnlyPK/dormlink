@@ -355,6 +355,20 @@ window.DORMLINK = {
     }
   ],
 
+  /* ---- what the dot beside each of those options means -----------------
+     The list above is colour-coded by who ends up answering the phone. A
+     colour nobody has explained is decoration, and no use at all to anyone
+     who cannot see it, so the app prints this key underneath the list. Only
+     the tones your own helpTopics actually use are shown, so you can delete
+     a line here without leaving a gap. Drop the whole block and the key
+     disappears, which is the other way to settle it. ---------------------- */
+  helpToneKey: {
+    crit: 'Emergency \u2014 911, the police or the crisis line answers',
+    warn: 'Worth a call tonight rather than in the morning',
+    accent: 'The duty phone \u2014 the RA on call answers, any hour',
+    good: 'Can wait until the morning'
+  },
+
   /* ---- the evacuation guide -------------------------------------------
      {stair} {directions} {exitsTo} {muster} {musterNote} are filled in from
      the resident's own room. ---------------------------------------------- */

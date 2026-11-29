@@ -222,6 +222,9 @@ throughout. Replace:
 - `stairs` — one entry per stairwell, with which is an exit and which holds the refuge
 - `floors` — room ranges per floor, or named spaces for floors without bedrooms
 - `staff` and `rotation` — your RAs and the duty rotation
+- `helpTopics` — the situations in the "Not sure who to call?" list, each with the tone
+  that colours its dot, and `helpToneKey` — the line of plain English that key prints
+  under the list for each tone in use. Delete `helpToneKey` and the key disappears
 - `studySpaces` — the rooms people actually study in, with seat counts. Add a `booking`
   block (Location string, hours, max length, rules) to any space that has to be reserved
 - `residents` — who lives where and which RA has them. Read the FERPA note above the list
