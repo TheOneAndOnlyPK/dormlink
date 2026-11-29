@@ -513,6 +513,51 @@
 
   /* ------------------------------------------------------------ fragments */
 
+  /* ---- reading the walk-out aloud ---------------------------------------
+     In a stairwell with the alarm going, the phone is the thing you least
+     want to be looking at. With this on, each step of the guide is spoken as
+     it comes up, so the phone can stay in a hand at your side and your eyes
+     can stay on the stairs.
+
+     Browser speech is best-effort: it needs a voice installed, iOS starts it
+     only from a tap, and a backgrounded tab may pause it. So every word
+     spoken is on the screen as well, and the button does not appear at all
+     where speechSynthesis is missing. The preference is remembered, because
+     someone who turned it on during the drill wants it on for the real one. */
+
+  var SPEAK_KEY = 'dormlink.speak';
+
+  var Speech = {
+    supported: function () {
+      return typeof window.speechSynthesis !== 'undefined' &&
+        typeof window.SpeechSynthesisUtterance !== 'undefined';
+    },
+    on: function () {
+      if (!Speech.supported()) return false;
+      try { return window.localStorage.getItem(SPEAK_KEY) === '1'; } catch (e) { return false; }
+    },
+    setOn: function (v) {
+      try { window.localStorage.setItem(SPEAK_KEY, v ? '1' : '0'); } catch (e) { /* ignore */ }
+      if (!v) Speech.stop();
+    },
+    stop: function () {
+      if (!Speech.supported()) return;
+      try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    },
+    say: function (text) {
+      if (!Speech.supported() || !text) return;
+      Speech.stop();
+      try {
+        var u = new window.SpeechSynthesisUtterance(String(text));
+        /* A shade under natural pace: these are directions, not prose, and
+           they are being followed while walking. */
+        u.rate = 0.95;
+        u.lang = document.documentElement.lang || 'en-US';
+        window.speechSynthesis.speak(u);
+      } catch (e) { /* ignore */ }
+    }
+  };
+
   function icon(name, size) {
     var s = size || 20;
     var open = '<svg width="' + s + '" height="' + s + '" viewBox="0 0 20 20" fill="none" ' +
@@ -533,6 +578,7 @@
       lock: '<rect x="4.2" y="8.8" width="11.6" height="8" rx="1.6"/><path d="M7 8.8V6.6a3 3 0 0 1 6 0v2.2"/>',
       people: '<circle cx="7.6" cy="7.4" r="2.7"/><path d="M3 16.2a4.7 4.7 0 0 1 9.2 0"/><path d="M13.2 5.1a2.7 2.7 0 0 1 0 5.2M14.4 12.3a4.3 4.3 0 0 1 2.8 3.9"/>',
       note: '<path d="M5 3.4h7.4L16 7v9.6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.4a1 1 0 0 1 1-1Z"/><path d="M12 3.6V7h3.6M7 10.4h6M7 13.2h4"/>',
+      speaker: '<path d="M4 7.6h2.6L10.4 4.3v11.4L6.6 12.4H4a.8.8 0 0 1-.8-.8V8.4a.8.8 0 0 1 .8-.8Z"/><path d="M13.3 7.4a3.4 3.4 0 0 1 0 5.2M15.4 5.4a6.2 6.2 0 0 1 0 9.2"/>',
       clock: '<circle cx="10" cy="10" r="7.2"/><path d="M10 5.9V10l2.8 1.7"/>',
       book: '<path d="M12.6 3.4a4 4 0 0 0-3.8 5.2l-5.1 5.1v2.9h2.9v-1.8h1.8v-1.8h1.5l1.1-1.1a4 4 0 1 0 1.6-8.5Z"/><circle cx="13.6" cy="6.6" r="1"/>'
     };
@@ -608,11 +654,57 @@
 
   /* ------------------------------------------------------------- the plan */
 
+  /* ---- the kit on the wall ---------------------------------------------
+     Drawn as a chip in the corner of whatever cell it hangs on. Filled
+     stroke glyphs rather than text, because at this size a word would be
+     unreadable and a bare colour would mean nothing without the key. */
+
+  function fixtures() { return C().fixtures || []; }
+
+  function fixtureGlyph(kind, size) {
+    var s = size || 13;
+    var paths = {
+      extinguisher: '<rect x="7" y="6.6" width="6" height="9.8" rx="1.7"/>' +
+        '<path d="M8.6 6.6V5.4a1.4 1.4 0 0 1 2.8 0v1.2M13 7.4l2-1.3M13.2 4.8l1.8 1.1"/>',
+      aed: '<path d="M10 16.4 4.4 10.9a3.6 3.6 0 1 1 5.1-5.1l.5.5.5-.5a3.6 3.6 0 1 1 5.1 5.1L10 16.4Z"/>' +
+        '<path d="M10.7 7.6 8.8 10.6h2.3l-.5 2.4 2.1-3h-2.3l.3-2.4Z"/>'
+    };
+    if (!paths[kind]) return '';
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 20 20" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" ' +
+      'aria-hidden="true">' + paths[kind] + '</svg>';
+  }
+
+  /* Which fixtures sit on this one cell. `where` describes a cell:
+     { stair: 'B' }, or { floorId: '3', space: 'Main lobby' | room: '317' }. */
+  function fixturesOn(where) {
+    return fixtures().filter(function (f) {
+      if (where.stair) {
+        if (f.atStairs === true) return true;
+        return Array.isArray(f.atStairs) && f.atStairs.indexOf(where.stair) >= 0;
+      }
+      return (f.at || []).some(function (a) {
+        if (a.floorId !== where.floorId) return false;
+        if (where.space !== undefined) return a.space === where.space;
+        if (where.room !== undefined) return String(a.room) === String(where.room);
+        return false;
+      });
+    });
+  }
+
+  function fixtureChips(where) {
+    return fixturesOn(where).map(function (f) {
+      return '<span class="fixture fixture--' + esc(f.kind) + '" title="' + esc(f.label) + '">' +
+        fixtureGlyph(f.kind) + '</span>';
+    }).join('');
+  }
+
   function planRoomCell(number, opts) {
     var isYou = opts.youNumber && number === opts.youNumber;
     var isSel = opts.selected && opts.selected.kind === 'room' && opts.selected.id === number;
     var cls = 'plan__cell' + (isYou ? ' plan__cell--you' : '') + (isSel && !isYou ? ' plan__cell--sel' : '');
-    var inner = '<span>' + esc(number) + '</span>' + (isYou ? '<span class="plan__you">YOU</span>' : '');
+    var inner = '<span>' + esc(number) + '</span>' + (isYou ? '<span class="plan__you">YOU</span>' : '') +
+      fixtureChips({ floorId: opts.floorId, room: number });
     if (!opts.interactive) return '<div class="' + cls + '">' + inner + '</div>';
     return '<button class="' + cls + '" type="button" data-action="plan-room" data-room="' +
       esc(number) + '" aria-label="Room ' + esc(number) + (isYou ? ', your room' : '') + '">' +
@@ -625,7 +717,8 @@
     var isSel = opts.selected && opts.selected.kind === 'stair' && opts.selected.id === stair.letter;
     var cls = 'plan__stair ' + (isExit ? 'plan__stair--exit' : 'plan__stair--refuge') +
       (isRoute ? ' plan__stair--nearest' : '') + (isSel ? ' plan__stair--sel' : '');
-    var inner = '<b>' + esc(stair.letter) + '</b><small>' + (isExit ? 'EXIT' : 'REFUGE') + '</small>';
+    var inner = '<b>' + esc(stair.letter) + '</b><small>' + (isExit ? 'EXIT' : 'REFUGE') + '</small>' +
+      fixtureChips({ stair: stair.letter });
     if (!opts.interactive) return '<div class="' + cls + '">' + inner + '</div>';
     return '<button class="' + cls + '" type="button" data-action="plan-stair" data-stair="' +
       esc(stair.letter) + '" aria-label="Stair ' + esc(stair.letter) +
@@ -653,7 +746,8 @@
       interactive: opts.interactive !== false,
       selected: opts.selected || null,
       routeStair: opts.routeStair || null,
-      youNumber: onMyFloor ? info.number : null
+      youNumber: onMyFloor ? info.number : null,
+      floorId: floor.id
     };
 
     var roomPos = onMyFloor ? info.index : null;
@@ -676,7 +770,8 @@
       html += roomRow('north');
     } else if (floor.spaces) {
       html += '<div class="plan__row">' + floor.spaces.map(function (sp) {
-        return '<div class="plan__cell plan__cell--space">' + esc(sp) + '</div>';
+        return '<div class="plan__cell plan__cell--space">' + esc(sp) +
+          fixtureChips({ floorId: floor.id, space: sp }) + '</div>';
       }).join('') + '</div>';
     }
 
@@ -709,12 +804,72 @@
           '<span><i></i>Area of refuge</span>' +
           (onMyFloor ? '<span><i class="is-you"></i>Your room</span>' : '') +
         '</div>';
+
+      /* Every fixture is listed whether or not this floor has one, with the
+         sentence that says where it is. On floor 3 that line is the whole
+         point: the symbol is not here, and here is where it is. */
+      if (fixtures().length) {
+        html += '<ul class="fixkey">' + fixtures().map(function (f) {
+          return '<li><span class="fixture fixture--' + esc(f.kind) + '">' +
+            fixtureGlyph(f.kind) + '</span><span><b>' + esc(f.label) + '</b>' +
+            (f.where ? ' &middot; ' + esc(f.where) : '') + '</span></li>';
+        }).join('') + '</ul>';
+      }
     }
 
     return html;
   }
 
   /* ------------------------------------------------------------- the views */
+
+  /* ---- today, from the RAs ---------------------------------------------
+     This replaced a tile that could only say "2:00 PM today". A banner has
+     room for what is actually on, who is running it, and whether it is your
+     wing or the whole hall — which is the part that decides whether you go.
+     An RA's own note on an event is carried through verbatim. */
+
+  function eventsToday() {
+    return allEvents()
+      .filter(function (ev) { return sameDay(eventDate(ev), today()); })
+      .sort(function (a, b) { return minutesOfDay(a.time) - minutesOfDay(b.time); });
+  }
+
+  function todayBanner() {
+    var list = eventsToday();
+
+    var head = '' +
+      '<div class="today__head">' +
+        '<span class="today__icon">' + icon('calendar', 15) + '</span>' +
+        '<h2 class="today__title">Today\u2019s events</h2>' +
+        '<a class="today__all" href="#events">All events' + icon('chevron', 13) + '</a>' +
+      '</div>';
+
+    if (!list.length) {
+      var next = upcomingEvents(1)[0];
+      return '<section class="today today--empty">' + head +
+        '<p class="today__none">Nothing on in the building today.' +
+        (next ? ' Next is <b>' + esc(next.title) + '</b>, ' +
+          esc(fmtDayShort(eventDate(next))) + ' at ' + esc(next.time) + '.' : '') +
+        '</p></section>';
+    }
+
+    return '<section class="today">' + head + '<ul class="today__list">' +
+      list.map(function (ev) {
+        var host = staffById(ev.hostId);
+        return '<li><a class="today__row" href="#events">' +
+          '<span class="today__time">' + esc(ev.time) + '</span>' +
+          '<span class="today__body">' +
+            '<span class="today__name">' + esc(ev.title) +
+              (Store.isGoing(ev.id) ? '<span class="pill pill--good">Going</span>' : '') + '</span>' +
+            '<span class="today__meta">' + esc(ev.where) +
+              (host ? ' &middot; ' + esc(firstName(host.name)) : '') +
+              (ev.scope ? ' &middot; ' + esc(ev.scope) : '') + '</span>' +
+            (ev.note ? '<span class="today__note">' + esc(ev.note) + '</span>' : '') +
+          '</span>' +
+          icon('chevron', 15) +
+        '</a></li>';
+      }).join('') + '</ul></section>';
+  }
 
   function viewHome() {
     var s = Store.get(), cfg = C(), b = cfg.building || {}, con = cfg.contacts || {};
@@ -773,6 +928,8 @@
         '</section>';
     }
 
+    html += todayBanner();
+
     /* ---- what do you need? ---- */
     html += '<h2 class="h2" style="margin:4px 0 0">What do you need?</h2>';
     html += '<div class="intents">';
@@ -796,9 +953,6 @@
 
     html += intentTile('exit', 'accent', 'My exit',
       stair ? 'Stair ' + stair.letter + ' · ' + feet + ' ft' : 'Set your room', { href: '#exits' });
-
-    html += intentTile('calendar', 'accent', 'What is on',
-      upcomingEvents(1).length ? upcomingEvents(1)[0].time + ' today' : 'Nothing today', { href: '#events' });
 
     html += '</div>';
 
@@ -824,7 +978,11 @@
     }
 
     /* ---- tonight, compactly ---- */
-    var next = upcomingEvents(1)[0];
+    /* The banner above already has today, so this row is for the next thing
+       after today and stays quiet when there is nothing left to add. */
+    var next = upcomingEvents(2).filter(function (ev) {
+      return !sameDay(eventDate(ev), today());
+    })[0];
     lower += '<section><h2 class="h2">Tonight</h2><div class="card card--flush">';
     lower += '' +
       '<a class="row row--link" href="#oncall">' + avatar(duty) +
@@ -2142,7 +2300,6 @@
           /* One tone in use is not a code, so there is nothing to explain. */
           (tones.length > 1
             ? '<div class="dotkey">' +
-                '<p class="label">What the dot means</p>' +
                 '<ul>' + tones.map(function (tn) {
                   return '<li><span class="dotkey__mark ' + toneClass('dotkey__mark', tn) +
                     '"></span><span>' + esc(toneKey[tn]) + '</span></li>';
@@ -2340,7 +2497,31 @@
     var cur = steps[step];
     var pct = Math.round((step / steps.length) * 100);
 
-    var body = '' +
+    /* What the phone says out loud. Step number first, so someone who is not
+       looking still knows where they are in the list, then the instruction
+       and the reason for it, which is the part people skip when reading. */
+    var spoken = 'Step ' + (step + 1) + ' of ' + steps.length + '. ' +
+      fillTemplate(cur.title) + '. ' + fillTemplate(cur.detail);
+
+    var body = '';
+
+    if (Speech.supported()) {
+      body += '' +
+        '<div class="listen' + (Speech.on() ? ' listen--on' : '') + '">' +
+          '<button class="btn btn--sm grow" type="button" data-action="speak-toggle" ' +
+            'aria-pressed="' + (Speech.on() ? 'true' : 'false') + '">' + icon('speaker', 16) +
+            (Speech.on() ? 'Reading each step aloud' : 'Read the steps aloud') + '</button>' +
+          (Speech.on()
+            ? '<button class="btn btn--sm" type="button" data-action="speak-again">Again</button>'
+            : '') +
+        '</div>' +
+        (Speech.on()
+          ? '<p class="footnote" style="margin:0">Keep the phone in your hand at your side. ' +
+            'Every word it says is on this screen too.</p>'
+          : '');
+    }
+
+    body += '' +
       '<div class="progress">' +
         '<div class="progress__track"><div class="progress__bar" style="width:' + pct + '%"></div></div>' +
         '<span class="progress__count">' + (step + 1) + ' of ' + steps.length + '</span>' +
@@ -2389,7 +2570,11 @@
         'so nothing is reported to the RA.</p>';
     }
 
-    return { title: s.alert ? 'Get out now' : 'Walk-out practice', body: body };
+    return {
+      title: s.alert ? 'Get out now' : 'Walk-out practice',
+      body: body,
+      speak: spoken
+    };
   }
 
   /* ---- the staff door -------------------------------------------------- */
@@ -3011,6 +3196,14 @@
     host.hidden = false;
     document.body.classList.add('sheet-open');
     bindSheet();
+
+    /* A sheet that wants to be heard says so. Guarded by what was last
+       spoken, so a re-render for any other reason does not repeat it. */
+    if (out.speak && Speech.on()) {
+      if (ui.spoken !== out.speak) { ui.spoken = out.speak; Speech.say(out.speak); }
+    } else if (!out.speak) {
+      ui.spoken = null;
+    }
   }
 
   function render(opts) {
@@ -3104,6 +3297,8 @@
 
   function closeSheet(viaHistory) {
     if (!ui.sheet) return;
+    Speech.stop();
+    ui.spoken = null;
     ui.sheet = null;
     ui.draft = null;
     render();
@@ -3319,6 +3514,21 @@
     }
 
     /* evacuation */
+    if (action === 'speak-toggle') {
+      var turningOn = !Speech.on();
+      Speech.setOn(turningOn);
+      ui.spoken = null;
+      /* The tap is the gesture iOS wants, so the first line goes out now
+         rather than waiting for the next step. */
+      render();
+      if (!turningOn) toast('Reading aloud is off');
+      return;
+    }
+    if (action === 'speak-again') {
+      ui.spoken = null;
+      renderSheet();
+      return;
+    }
     if (action === 'evac-next') { setStep((ui.sheet.step || 0) + 1); return; }
     if (action === 'evac-checkin') {
       Store.checkIn();

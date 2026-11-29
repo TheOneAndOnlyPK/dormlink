@@ -76,6 +76,31 @@ window.DORMLINK = {
     { letter: 'B', side: 'east', kind: 'exit', exitsTo: 'courtyard' }
   ],
 
+  /* ---- what hangs on the wall, and where it shows on the plan ----------
+     Each entry is drawn as a symbol on the floor plan and listed in the key
+     under it, so the key doubles as the answer to "where is it, then?" on a
+     floor that has none.
+
+       atStairs  true for every stairwell, or a list of letters
+       at        the cells it sits on: { floorId, space } for a named space,
+                 { floorId, room } for a bedroom number
+
+     `building.aed` and `building.extinguishers` are still the sentences the
+     app says out loud elsewhere. This is only where the symbols land, so
+     keep the two in step. ------------------------------------------------- */
+  fixtures: [
+    {
+      id: 'ext', kind: 'extinguisher', label: 'Fire extinguisher',
+      where: 'Stair A and Stair B landings, every floor',
+      atStairs: ['A', 'B']
+    },
+    {
+      id: 'aed', kind: 'aed', label: 'AED (defibrillator)',
+      where: 'First floor lobby, beside the mail room',
+      at: [{ floorId: '1', space: 'Main lobby' }]
+    }
+  ],
+
   /* ---- floors ----------------------------------------------------------
      Residential floors use `roomRange`: the app prefixes the floor id, so
      floor 3 with north [18, 23] renders rooms 318 to 323.

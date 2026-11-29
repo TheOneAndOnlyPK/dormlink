@@ -25,7 +25,7 @@ sheet over the top, with its own steps and an end state.
 |---|---|
 | **Set up** | Opens on first run. Pick your room from a floor plan grid, say whether you are staff. Every exit, distance and direction in the app is then computed from that room. |
 | **Get help** | You do not have to decide whether something is a 911 problem. Pick the closest of eight situations and it routes you to 911, University Police, the crisis line or the duty phone, with a big call button and a line telling you what to say. |
-| **Walk me out** | Six steps from your door to the muster point, with a progress bar, the floor plan drawn at the stairwell step, and a check-in at the end. Works as a practice run when no alarm is sounding. |
+| **Walk me out** | Six steps from your door to the muster point, with a progress bar, the floor plan drawn at the stairwell step, and a check-in at the end. Can read each step aloud so the phone stays at your side. Works as a practice run when no alarm is sounding. |
 | **Report a space** | Three noise buttons and a seat slider, then a confirmation showing the card you just changed. |
 | **Find a seat** | Ranks the open spaces and names one, with the reason. Quiet dominates; a space reported full is pushed down however quiet it is. |
 | **Book a room** | Pick a reservable space, a day, a start time and a length. The app builds the Outlook event with the room in its Location field and hands it over: a prefilled compose link, or a downloadable `.ics`. |
@@ -69,10 +69,10 @@ your university login, checked on a server.
 
 | Screen | What it answers |
 |---|---|
-| **Home** | What do you need? A hero that states the single most important thing right now, then six large targets that launch the flows above. First-time users get a four-point explainer. |
+| **Home** | What do you need? A hero that states the single most important thing right now, a banner of today's RA events, then six large targets that launch the flows above. First-time users get a four-point explainer. |
 | **Alerts** | What is happening, and what do I do? With no alert it shows your standing exit route, the muster point, and a button to practise the walk-out. With one active it takes over. |
 | **On call** | Who is on tonight and the next five nights, plus the one duty phone number that always reaches them. |
-| **Exits** | A floor plan you can touch. Tap any stairwell and it draws the corridor route from your room and gives the distance; tap any room to see its nearest exit or make it yours. |
+| **Exits** | A floor plan you can touch. Tap any stairwell and it draws the corridor route from your room and gives the distance; tap any room to see its nearest exit or make it yours. Fire extinguishers and the AED are marked on it, with a key underneath that also says where they are when this floor has none. |
 | **Spaces — Open now** | Resident-reported noise and seats, with a key under the list saying what each label means for the walk over there. Reports expire after 45 minutes. |
 | **Spaces — Reserve** | The same tab's other half: the spaces you have to book, what the rules are, and the handoff to Outlook. |
 | **Residents** | RA-only. A rail entry on a computer, reached from On call on a phone, and the route asks for the passcode either way. Your wing, who has a check-in booked, what needs following up, and every note filed against the person it is about. |
@@ -91,6 +91,22 @@ how people end up in the wrong stairwell.
 
 **Reports expire.** A noise report from an hour ago is misinformation. Each one dies after
 45 minutes and the age and report count are always on screen, so you can judge it yourself.
+
+**It can read the way out to you.** In a stairwell with the alarm going, the phone is the
+thing you least want to be looking at. Turn on *Read the steps aloud* in the walk-out guide
+and each step is spoken as it comes up, so the phone can stay in a hand at your side. It
+uses the browser's own speech synthesis, which means no network and no account, and it is
+best-effort: every word it says is on the screen too, and the button does not appear where
+the browser has no voice. The setting is remembered, because someone who turned it on
+during a drill wants it on for the real thing.
+
+**The signal colours survive colour blindness.** About one man in twelve has a red-green
+deficiency. Simulating deuteranopia and protanopia over the four signal colours, the
+closest pair in the old light palette came out at a CIELAB distance of 2 — amber and red
+were, to a deuteranope, the same colour. Good went teal-green and critical went crimson,
+which puts the closest pair at about 20. None of it is load-bearing on its own: no state in
+this app is carried by colour alone. Every pill has its word, every stair cell says EXIT or
+REFUGE, and the floor plan and the study list each print a key underneath.
 
 **Distances are computed, not typed.** Rather than hand-entering a figure for every room,
 the app works out where a room sits along the corridor and derives its distance to each
@@ -228,6 +244,8 @@ throughout. Replace:
 - `stairs` — one entry per stairwell, with which is an exit and which holds the refuge
 - `floors` — room ranges per floor, or named spaces for floors without bedrooms
 - `staff` and `rotation` — your RAs and the duty rotation
+- `fixtures` — the extinguishers and the AED: the symbol each draws on the plan, the cells
+  it sits on, and the line the key prints for it
 - `noiseLevels` — the levels residents can report, each with a `means` line for the key
   under the study list, and `noiseExtraStates` — the "No report" and "Closed" labels the
   app adds by itself, which appear in that key too
