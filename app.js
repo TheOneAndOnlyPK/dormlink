@@ -1081,9 +1081,17 @@
         '</strong> first. ' + esc(con.policeName) + ' ' + esc(con.police) + '.</span>' +
       '</div>';
 
+    /* On a phone the bottom bar has no room for a Residents tab, so this is
+       the way in to it. On a computer the rail carries it as well. */
     if (isRa()) {
-      left += '<button class="btn btn--block" type="button" data-action="open-sheet" ' +
-        'data-sheet="raconsole" style="min-height:50px"><span class="ratag">RA</span> Duty controls</button>';
+      var follow = Store.openFollowUps().length;
+      left += '<div class="cluster">' +
+        '<button class="btn grow" type="button" data-action="open-sheet" ' +
+          'data-sheet="raconsole" style="min-height:50px">' +
+          '<span class="ratag">RA</span> Duty controls</button>' +
+        '<a class="btn grow" href="#people" style="min-height:50px">' + icon('people', 18) +
+          'Your residents' + (follow ? ' (' + follow + ')' : '') + '</a>' +
+        '</div>';
     }
 
     html = split(left, right);
@@ -1246,6 +1254,19 @@
 
   /* ---- study ----------------------------------------------------------- */
 
+  /* The one control that tells you Study and Book are the same place. It
+     renders identically at the top of both, so switching never feels like
+     leaving. */
+  function spacesSeg(current) {
+    var tabs = [['study', 'Open now'], ['rooms', 'Reserve']];
+    if (!bookableSpaces().length || !bookingCfg().enabled) return '';
+    return '<div class="seg" role="group" aria-label="Study spaces or bookable rooms">' +
+      tabs.map(function (t) {
+        return '<a class="seg__btn" href="#' + t[0] + '" aria-current="' +
+          (t[0] === current ? 'page' : 'false') + '">' + esc(t[1]) + '</a>';
+      }).join('') + '</div>';
+  }
+
   function viewStudy() {
     var cfg = C(), b = cfg.building || {};
     var states = allSpaceStates();
@@ -1259,6 +1280,8 @@
 
     var live = Store.liveReports().length;
     var left = '', right = '';
+
+    left += spacesSeg('study');
 
     left += '<div class="cluster">' +
       '<button class="btn btn--primary grow" type="button" data-action="open-sheet" data-sheet="findseat" ' +
@@ -1284,6 +1307,8 @@
     });
     left += '</div>';
 
+    left += noiseKey();
+
     /* This half of the app belongs to the residents, and it says so. The
        noise and seat numbers only work if people add to them, so nothing
        here is behind the staff passcode. */
@@ -1300,16 +1325,6 @@
           ' minutes, because a stale report is worse than none.</p>' +
       '</section>';
 
-    if (bookableSpaces().length) {
-      right += '' +
-        '<section class="card">' +
-          '<p class="label">Some of these are bookable</p>' +
-          '<p class="small muted" style="margin:0 0 11px">' + bookableSpaces().length +
-            ' of these spaces have to be reserved through Outlook rather than just turned up to.</p>' +
-          '<a class="btn btn--block" href="#rooms">Book a room</a>' +
-        '</section>';
-    }
-
     right += '' +
       '<section class="card card--quiet">' +
         '<p class="label">Quiet hours</p>' +
@@ -1322,6 +1337,29 @@
       sub: 'Reported by residents &middot; quiet hours ' + esc(b.quietHours),
       html: split(left, right)
     };
+  }
+
+  /* The pills on the cards are the same three words every time, so the key
+     does not translate colours into labels, which would tell nobody
+     anything. It says what each label means for the walk over there, and it
+     is made of the real pills rather than swatches that approximate them. */
+  function noiseKey() {
+    var cfg = C();
+    var rows = (cfg.noiseLevels || []).concat(cfg.noiseExtraStates || []);
+    if (rows.length < 2) return '';
+
+    return '' +
+      '<div class="dotkey">' +
+        '<p class="label">What the labels mean</p>' +
+        '<ul class="pillkey">' +
+          rows.map(function (r) {
+            return '<li><span class="pill ' + toneClass('pill', r.tone) + '">' +
+              esc(r.label) + '</span><span>' +
+              esc(String(r.means || '').replace('{minutes}', Store.reportTtlMinutes)) +
+              '</span></li>';
+          }).join('') +
+        '</ul>' +
+      '</div>';
   }
 
   function spaceCard(x, b) {
@@ -1640,6 +1678,8 @@
     }
 
     var left = '';
+
+    left += spacesSeg('rooms');
 
     left += '<button class="btn btn--primary btn--block bigbtn" type="button" ' +
       'data-action="open-sheet" data-sheet="book">' + icon('book', 18) +
@@ -2475,7 +2515,7 @@
     var start = bookingStart(draft.date, draft.time);
     var url = outlookComposeUrl(space, start, draft.minutes);
     return {
-      title: 'Send it from Outlook',
+      title: 'Save it in Outlook',
       body: '' +
         '<div class="resultcard">' +
           '<div class="strongtext">' + esc(space.name) + '</div>' +
@@ -2668,7 +2708,7 @@
 
   function sheetKeys() {
     var rows = [
-      ['1 &ndash; 6', 'Jump to a tab, left to right'],
+      ['1 &ndash; 5', 'Jump to a tab, left to right'],
       ['B', 'Book a room'],
       ['P', 'Residents, when staff mode is on'],
       ['R', 'Report a study space'],
@@ -2921,8 +2961,10 @@
     alert: { render: viewAlert, tab: 'now' },
     oncall: { render: viewOnCall, tab: 'oncall' },
     exits: { render: viewExits, tab: 'exits' },
+    /* Study and Book are two halves of one question — where can I go? — so
+       they share the Spaces tab and a segmented control between them. */
     study: { render: viewStudy, tab: 'study' },
-    rooms: { render: viewRooms, tab: 'rooms' },
+    rooms: { render: viewRooms, tab: 'study' },
     people: { render: viewPeople, tab: 'people' },
     events: { render: viewEvents, tab: 'events' },
     settings: { render: viewSettings, tab: 'settings' }
@@ -3373,14 +3415,14 @@
         });
       }
       window.open(el.getAttribute('href'), '_blank', 'noopener');
-      /* Straight to the Book tab, where it asks whether the room accepted.
-         Set the hash rather than unwinding history, so the navigation cannot
-         race the sheet's own history entry. */
+      /* Straight to the Reserve half of Spaces, where it asks whether you
+         saved it. Set the hash rather than unwinding history, so the
+         navigation cannot race the sheet's own history entry. */
       ui.sheet = null;
       ui.draft = null;
       if (routeName() !== 'rooms') window.location.hash = '#rooms';
       else render();
-      toast('Send it from Outlook to finish');
+      toast('Save it in Outlook to finish');
       return;
     }
     if (action === 'book-ics') {
@@ -3521,7 +3563,7 @@
      Single keys, because this is not an editor and there is nothing to type
      on most screens. Anything typed into a field is left alone. */
 
-  var TAB_KEYS = ['now', 'oncall', 'exits', 'study', 'rooms', 'events'];
+  var TAB_KEYS = ['now', 'oncall', 'exits', 'study', 'events'];
 
   function typingInField(target) {
     if (!target || !target.tagName) return false;

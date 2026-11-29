@@ -260,11 +260,28 @@ window.DORMLINK = {
     }
   ],
 
-  /* ---- the noise levels residents can report -------------------------- */
+  /* ---- the noise levels residents can report --------------------------
+     `means` is the line the key under the study list prints beside each
+     label. Write it as advice, not as a definition of the colour: someone
+     reading the key wants to know whether to walk over there. ------------ */
   noiseLevels: [
-    { id: 'quiet', label: 'Quiet', tone: 'good', score: 0 },
-    { id: 'talking', label: 'Some talking', tone: 'warn', score: 1 },
-    { id: 'loud', label: 'Loud', tone: 'crit', score: 2 }
+    { id: 'quiet', label: 'Quiet', tone: 'good', score: 0,
+      means: 'Typing and page-turning. Go here to read or revise.' },
+    { id: 'talking', label: 'Some talking', tone: 'warn', score: 1,
+      means: 'Fine for group work or headphones, hard for close reading.' },
+    { id: 'loud', label: 'Loud', tone: 'crit', score: 2,
+      means: 'A conversation you would have to talk over. Try elsewhere.' }
+  ],
+
+  /* ---- the two labels the app adds by itself ---------------------------
+     Neither is something a resident reported, so neither belongs in
+     noiseLevels, but both appear on the cards and so both belong in the
+     key. {minutes} becomes the report expiry. ----------------------------- */
+  noiseExtraStates: [
+    { label: 'No report', tone: 'muted',
+      means: 'Nobody has said anything in the last {minutes} minutes. Unknown, not empty.' },
+    { label: 'Closed', tone: 'muted',
+      means: 'Shut right now. The card says when it opens again.' }
   ],
 
   /* ---- "Get help" triage -----------------------------------------------

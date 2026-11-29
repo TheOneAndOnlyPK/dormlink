@@ -73,9 +73,9 @@ your university login, checked on a server.
 | **Alerts** | What is happening, and what do I do? With no alert it shows your standing exit route, the muster point, and a button to practise the walk-out. With one active it takes over. |
 | **On call** | Who is on tonight and the next five nights, plus the one duty phone number that always reaches them. |
 | **Exits** | A floor plan you can touch. Tap any stairwell and it draws the corridor route from your room and gives the distance; tap any room to see its nearest exit or make it yours. |
-| **Study** | Resident-reported noise and seats. Reports expire after 45 minutes. |
-| **Book** | The spaces you have to reserve, what the rules are, and the handoff to Outlook. |
-| **Residents** | RA-only, and hidden from the tab bar otherwise. Your wing, who has a check-in booked, what needs following up, and every note filed against the person it is about. |
+| **Spaces — Open now** | Resident-reported noise and seats, with a key under the list saying what each label means for the walk over there. Reports expire after 45 minutes. |
+| **Spaces — Reserve** | The same tab's other half: the spaces you have to book, what the rules are, and the handoff to Outlook. |
+| **Residents** | RA-only. A rail entry on a computer, reached from On call on a phone, and the route asks for the passcode either way. Your wing, who has a check-in booked, what needs following up, and every note filed against the person it is about. |
 | **Events** | A month grid with event dots, RSVPs with live counts, and month navigation. RA staff get add and cancel here. |
 
 ## Three decisions worth knowing about
@@ -119,7 +119,7 @@ holds a token. Check the room calendar in Outlook before you save, or close the 
 your side:
 
 1. **Publish the room calendars in Outlook** and paste the HTML URL into
-   `booking.availabilityEmbedUrl` in `data.js`. The Book screen then shows what is already
+   `booking.availabilityEmbedUrl` in `data.js`. The Reserve half then shows what is already
    taken, in a frame, read-only. No code change.
 2. **Put a small server in front of Microsoft Graph.** That needs an Azure AD app
    registration and admin consent from your IT service desk, and it is the only route to
@@ -162,6 +162,12 @@ the history stays with the person.
 
 ## On a computer as well as a phone
 
+**Five tabs, and the same five for everyone.** A phone's bottom bar holds about five
+labels before they start to crowd, so Study and Book — two halves of one question, *where
+can I go?* — share a **Spaces** tab with a switch at the top of both, and Residents is a
+rail entry on a computer rather than a sixth tab that appears the moment an RA signs in.
+A bar that changes shape under you is its own kind of unusable.
+
 It is still phone-first — the tab bar sits along the bottom edge where a thumb reaches it,
 and nothing above 900px changes that. From 900px up the same navigation stands up as a
 rail down the left, content takes a second column, the sheets become dialogs in the middle
@@ -169,7 +175,7 @@ of the window, and these work:
 
 | Key | What it does |
 |---|---|
-| `1` – `6` | Jump to a tab, left to right |
+| `1` – `5` | Jump to a tab, left to right |
 | `B` `R` `F` `H` `E` | Book a room / Report a space / Find a seat / Get help / Walk me out |
 | `P` | Residents, when staff mode is on |
 | `,` | Settings |
@@ -222,6 +228,9 @@ throughout. Replace:
 - `stairs` — one entry per stairwell, with which is an exit and which holds the refuge
 - `floors` — room ranges per floor, or named spaces for floors without bedrooms
 - `staff` and `rotation` — your RAs and the duty rotation
+- `noiseLevels` — the levels residents can report, each with a `means` line for the key
+  under the study list, and `noiseExtraStates` — the "No report" and "Closed" labels the
+  app adds by itself, which appear in that key too
 - `helpTopics` — the situations in the "Not sure who to call?" list, each with the tone
   that colours its dot, and `helpToneKey` — the line of plain English that key prints
   under the list for each tone in use. Delete `helpToneKey` and the key disappears
