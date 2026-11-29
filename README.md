@@ -189,6 +189,14 @@ and nothing above 900px changes that. From 900px up the same navigation stands u
 rail down the left, content takes a second column, the sheets become dialogs in the middle
 of the window, and these work:
 
+The desktop layout fills the window rather than sitting in it: the rail goes flush to the
+left edge and the app bar's rule runs the full width. What is capped is the measure, not
+the page — each content band pads itself out to centre its contents once they pass 1560px,
+so below about 1830px there is no slack left and the app simply fills the screen. Past
+1280px the aside is pinned between 300 and 400px and the main column takes the extra,
+because reference cards stop reading well much wider than that; on the Residents screen it
+is the other way round, since there the roster is the index and the person is the content.
+
 | Key | What it does |
 |---|---|
 | `1` – `5` | Jump to a tab, left to right |

@@ -1427,25 +1427,37 @@ kbd {
 
 @media (min-width: 900px) {
 
+  /* The app fills the window rather than sitting in it. The rail goes flush
+     to the left edge and the app bar's rule runs the full width, so this
+     stops reading as a 1200px card floating on a background.
+
+     What is capped is the measure, not the page: each content band pads
+     itself out to centre its contents once they pass --measure. One
+     declaration, no wrapper elements, and the borders and backgrounds still
+     reach both edges. Below about 1830px wide there is no slack left and the
+     content simply fills the window, edge to edge. */
   .shell {
-    max-width: 1200px;
+    --measure: 1560px;
+    --gutter: max(24px, calc((100% - var(--measure)) / 2));
+    max-width: none;
     display: grid;
-    grid-template-columns: 228px minmax(0, 1fr);
+    grid-template-columns: 236px minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
     grid-template-areas:
       "nav bar"
       "nav banner"
       "nav view";
     column-gap: 0;
-    border-left: 1px solid var(--line);
-    border-right: 1px solid var(--line);
   }
 
-  .appbar { grid-area: bar; padding-top: 22px; padding-bottom: 17px; }
+  .appbar {
+    grid-area: bar;
+    padding: 22px var(--gutter) 17px;
+  }
   .appbar__title { font-size: 23px; }
-  .bannerslot { grid-area: banner; padding: 0 24px; }
+  .bannerslot { grid-area: banner; padding: 0 var(--gutter); }
   .bannerslot:not(:empty) { padding-top: 14px; }
-  .view { grid-area: view; padding: 22px 24px 60px; gap: 18px; }
+  .view { grid-area: view; padding: 22px var(--gutter) 60px; gap: 18px; }
 
   /* The tab bar, unpinned from the bottom and stood up on its side. */
   .tabbar {
@@ -1517,7 +1529,11 @@ kbd {
     align-items: start;
   }
 
-  .intents { grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); }
+  /* Residents: the roster is an index, the person is the content. */
+  .split--index { grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); }
+
+  /* Six tiles: three and three, rather than a row of five and an orphan. */
+  .intents { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .intent { padding: 15px 16px; }
   .intent__label { font-size: 15px; }
 
@@ -1552,10 +1568,18 @@ kbd {
   .toast { bottom: 26px; }
 }
 
-/* A really wide window gets a third column of intent tiles rather than six
-   stretched ones. */
+/* Past this width the extra space is given to the column doing the work.
+   The aside holds reference cards — "Worth knowing now", quiet hours — which
+   stop reading well much past 400px, so it is pinned and the main column
+   takes the slack. The tile grid goes on reflowing by tile width, which at
+   these sizes means one tidy row rather than three stretched ones. */
 @media (min-width: 1280px) {
-  .intents { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .split { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); }
+  .split--index { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); }
+  /* auto-fit, so the empty tracks collapse and the six tiles share the row
+     equally instead of leaving a hole where a seventh would go. */
+  .intents { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+  .view { gap: 20px; }
 }
 
 /* Nothing in the rail should be visible while the tab bar is a bottom bar. */
@@ -1605,6 +1629,9 @@ kbd {
    Lives directly under the list it explains. The swatch is the same 10px
    circle as .option__mark, so the match is read rather than worked out. */
 .dotkey {
+  /* A key is reference, not content: it stops at a readable width rather
+     than stretching across a wide column with its text stranded left. */
+  max-width: 680px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-sm, 10px);
   padding: 10px 13px 11px;

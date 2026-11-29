@@ -1040,8 +1040,11 @@
   /* Two columns on a computer, one on a phone. The main column comes first in
      the markup, so narrow screens get the important half at the top without a
      second layout to maintain. */
-  function split(main, side) {
-    return '<div class="split">' +
+  /* Two columns, main first. `cls` takes 'split--index' on a screen where
+     the left column is a list you pick from and the right is the thing you
+     came to read: there the widths want to be the other way round. */
+  function split(main, side, cls) {
+    return '<div class="split' + (cls ? ' ' + cls : '') + '">' +
       '<div class="split__col">' + main + '</div>' +
       '<div class="split__col">' + side + '</div>' +
       '</div>';
@@ -1693,7 +1696,11 @@
     var person = residentById(ui.personSel);
     if (!person) {
       right += '<div class="card"><p class="empty">Nobody selected.</p></div>';
-      return { title: 'Residents', sub: list.length + ' people', html: split(left, right) };
+      return {
+        title: 'Residents',
+        sub: list.length + ' people',
+        html: split(left, right, 'split--index')
+      };
     }
 
     var next = Store.nextMeetingFor(person.id);
@@ -1815,7 +1822,7 @@
       title: 'Residents',
       sub: list.length + (scope === 'mine' ? ' on your wing' : ' in the hall') +
         (soon.length ? ' &middot; ' + soon.length + ' check-ins booked' : ''),
-      html: split(left, right)
+      html: split(left, right, 'split--index')
     };
   }
 
